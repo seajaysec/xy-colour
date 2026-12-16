@@ -80,7 +80,7 @@ export function installed(kit, machine, { template = kit.screenTemplate, artwork
   return CANVAS.replace("</svg>", artwork + (machine.kind === "drum" ? kitHeader(template) : "") + "</svg>");
 }
 
-const PROBE_KEY = "probe4:";
+const PROBE_KEY = "probe5:";
 const probes = new Map();
 export async function probed(machine) {
   if (!machine?.preview?.wasm || machine.preview.dot) return null;

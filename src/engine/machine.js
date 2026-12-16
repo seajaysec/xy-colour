@@ -67,8 +67,9 @@ export function machineOwnership(text, machine, probed) {
     if (n("width") !== 60 || n("height") !== 20 || n("y") !== 0 || n("x") % 60 || n("x") < 0 || n("x") >= 480) return null;
     return { kind: "header", cell: true, knob: Math.floor(n("x") / 120), half: Math.floor(n("x") / 60) % 2 };
   };
+  const drawnCell = (el) => (el.id && probed?.cells?.[el.id] ? { kind: "header", cell: true, ...probed.cells[el.id] } : null);
   return els.map((el) => {
-    const sc = swatchCell(el);
+    const sc = swatchCell(el) ?? drawnCell(el);
     if (sc) return { index: el.index, id: el.id, tag: el.tag, parent: el.parent, shift: false, ...sc };
     const h = ownHeader(el);
     if (h) return { index: el.index, id: el.id, tag: el.tag, parent: el.parent, shift: false, ...(el.id && byId.get(el.id)), ...h };

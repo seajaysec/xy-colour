@@ -1,4 +1,4 @@
-import { PreviewDisplay } from "../../vendor/open-xy/display.mjs";
+import { PreviewDisplay, SvgDisplay } from "../../vendor/open-xy/display.mjs";
 import { shownControls } from "../../vendor/open-xy/controls.mjs";
 import { fillSample } from "./sample.js";
 
@@ -113,5 +113,27 @@ export async function probe(machine, module = null) {
     shades: [...shades[i]].sort((a, b) => a - b), direct: direct[i] }));
   const texts = g.texts.map((id, i) => ({ id, ...owner(quiet(textScore[i], noisyText[i])), animated: noisyText[i] }));
   const palette = g.palette.map((id, p) => ({ id, users: nodes.flatMap((n, i) => (n.shades.includes(p) ? [i] : [])) }));
-  return { nodes, texts, palette, positions };
+  return { nodes, texts, palette, positions, cells: headerCells(module, machine) };
+}
+
+function headerCells(module, machine) {
+  if (typeof DOMParser === "undefined" || !machine.artwork) return {};
+  try {
+    const display = new PreviewDisplay(module);
+    if (machine.preview.sample) fillSample(display);
+    const renderer = new SvgDisplay(machine.artwork, machine.preview.graphics);
+    const params = Object.assign(Array(8).fill(0), machine.preview.defaults ?? []);
+    const row = machine.preview.shift ? { held: 0, line: 0, values: machine.preview.shift } : null;
+    for (let f = 0; f < 12; f++)
+      renderer.apply(display.tick(shownControls(params, [0, 1, 2, 3]), Math.round((f * 1024) / 60), 0, 0, false,
+        { held_notes: 0, note_off_serial: 0 }, 0, 0, [0, 0, 0, 0], null, { pan: 0, level: 0 }, 0, row));
+    const out = {};
+    for (const m of renderer.svg().matchAll(/<path\b[^>]*>/g)) {
+      const tag = m[0], id = /\sid="([^"]*)"/.exec(tag)?.[1];
+      const cell = /\sd="M0,0 L(\d+(?:\.\d+)?),0 L\1,20 L0,20 ?Z"/.exec(tag), at = /transform="matrix\(1 0 0 1 (-?[\d.]+) (-?[\d.]+)\)"/.exec(tag);
+      if (!id || !cell || !at || +cell[1] < 40 || +cell[1] > 70 || Math.abs(+at[2]) > 0.5 || +at[1] % 60 || +at[1] < 0 || +at[1] >= 480) continue;
+      out[id] = { knob: Math.floor(+at[1] / 120), half: Math.floor(+at[1] / 60) % 2 };
+    }
+    return out;
+  } catch { return {}; }
 }
