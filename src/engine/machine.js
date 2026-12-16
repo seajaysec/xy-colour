@@ -67,7 +67,10 @@ export function machineOwnership(text, machine, probed) {
     if (n("width") !== 60 || n("height") !== 20 || n("y") !== 0 || n("x") % 60 || n("x") < 0 || n("x") >= 480) return null;
     return { kind: "header", cell: true, knob: Math.floor(n("x") / 120), half: Math.floor(n("x") / 60) % 2 };
   };
-  const drawnCell = (el) => (el.id && probed?.cells?.[el.id] ? { kind: "header", cell: true, ...probed.cells[el.id] } : null);
+  const drawnCell = (el) => {
+    const c = el.id && probed?.cells?.[el.id];
+    return c ? (c.text ? { kind: "header", cell: false, knob: c.knob, half: c.half } : { kind: "header", cell: true, knob: c.knob, half: c.half }) : null;
+  };
   return els.map((el) => {
     const sc = swatchCell(el) ?? drawnCell(el);
     if (sc) return { index: el.index, id: el.id, tag: el.tag, parent: el.parent, shift: false, ...sc };
@@ -112,7 +115,7 @@ export function recolourMachine(name, text, machine, probed, theme, ctx = {}) {
         else if (el.tag === "rect") next = roles.KNOBS[o.knob][Math.floor(parseFloat(attr(tag, "x") ?? 0) / 60) % 2];
         else {
           const m = /matrix\(1 0 0 1 (-?[\d.]+)/.exec(tag);
-          const cell = roles.KNOBS[o.knob][m && (+m[1] % 120) >= 60 ? 1 : 0];
+          const cell = roles.KNOBS[o.knob][o.half ?? (m && (+m[1] % 120) >= 60 ? 1 : 0)];
           const a = neutral(T, 0x00), b = neutral(T, 0xcd);
           next = contrast(a, cell) >= contrast(b, cell) ? a : b;
         }
@@ -128,7 +131,8 @@ export function recolourMachine(name, text, machine, probed, theme, ctx = {}) {
     if (tag !== before) out = out.slice(0, el.start) + tag + out.slice(el.openEnd);
   }
   if (T.ramp && neutral(T, 0) !== "#000000") out = fillDefaults(out, neutral(T, 0));
-  if (theme.base !== "field") out = legibleTexts(text, out, legibleCandidates(T), { ground: neutral(T, 0) });
+  const underOf = new Map(own.filter((o) => o.kind === "header" && o.half != null && !o.cell).map((o) => [o.index, roles.KNOBS[o.knob][o.half]]));
+  if (theme.base !== "field") out = legibleTexts(text, out, legibleCandidates(T), { ground: neutral(T, 0), underOf });
   out = applyOverrides(out, ctx.tags?.[name], roles);
   out = applyOverrides(out, theme.overrides?.[name], roles);
   if (theme.classic) out = toClassic(out, classicTable());

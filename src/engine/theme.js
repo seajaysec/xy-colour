@@ -55,7 +55,7 @@ export function deriveRoles(theme) {
   const F = light ? theme.knobs.map((f) => [...f].reverse()) : theme.knobs;
   const KNOBS = F.map((f) => [f[1], f[2]]);
   const KNOB_LINE = F.map((_, k) => readable(theme, k, 3));
-  const BARE_TEXT = F.map((_, k) => readable(theme, k, 4.5, 2));
+  const BARE_TEXT = F.map((_, k) => readable(theme, k, 7, 2));
   const n = (l) => neutral(theme, l);
   const DARK_STROKES = {};
   for (let k = 0; k < 4; k++)
@@ -113,7 +113,7 @@ export function recolourStock(name, text, theme, ctx = {}) {
     after = name === "palette.svg" ? paletteSwatches(theme, text) : recolour(name, darkCard(name, text, theme), {}, null);
   }
   if (theme.ramp && theme.base !== "field" && neutral(theme, 0) !== "#000000") after = fillDefaults(after, neutral(theme, 0));
-  if (theme.base !== "field" && theme.base !== "stock" && name !== "palette.svg") after = legibleTexts(text, after, legibleCandidates(theme), { ground: neutral(theme, 0) });
+  if (theme.base !== "field" && theme.base !== "stock" && name !== "palette.svg") after = legibleTexts(text, after, legibleCandidates(theme), { ground: coversScreen(after) ? neutral(theme, 0) : "#000000" });
   after = applyOverrides(after, ctx.tags?.[name], roles);
   after = applyOverrides(after, theme.overrides?.[name], roles);
   check(name, text, after);
@@ -135,6 +135,16 @@ export function darkCard(name, text, theme) {
       return c.toUpperCase() === f[1].toUpperCase() ? pre + '#000000"' : /^(000000|0A0A0A|191919)$/i.test(c) ? pre + '#CDCDCD"' : m0;
     });
   return out;
+}
+
+function coversScreen(s) {
+  for (const m of s.matchAll(/<(rect|path)\b[^>]*>/g)) {
+    const tag = m[0];
+    if (/fill="none"/.test(tag)) continue;
+    if (m[1] === "rect") { const n = (a) => parseFloat(new RegExp(`\\s${a}="([^"]*)"`).exec(tag)?.[1] ?? "0"); if (n("x") <= 0 && n("y") <= 0 && n("width") >= 480 && n("height") >= 220) return true; }
+    else if (/d="M472,220H8|d="M0,0 ?L480,0 ?L480,220 ?L0,220|d="M0 0 L480 0 L480 220 L0 220/.test(tag)) return true;
+  }
+  return false;
 }
 
 const SHAPES = new Set(["rect", "circle", "ellipse", "polygon", "polyline", "path", "text"]);

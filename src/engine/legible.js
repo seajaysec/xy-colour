@@ -133,13 +133,17 @@ export function reach(c, under, want = 4.5) {
   return null;
 }
 
-export function legibleTexts(before, after, candidates, { ground = "#000000", groundBefore = "#000000" } = {}) {
+export function legibleTexts(before, after, candidates, { ground = "#000000", groundBefore = "#000000", keep = null, underOf = null } = {}) {
   const was = pairs(before, groundBefore).out;
   const { out, els } = pairs(after, ground);
   const fixes = [];
-  for (const [i, [fill, under, size]] of out) {
+  for (let [i, [fill, under, size]] of out) {
+    if (keep?.has(i)) continue;
+    if (underOf?.has(i)) under = underOf.get(i);
     const old = was.get(i), want = needs(size);
     if (!old || contrast(old[0], old[1]) < 3 || contrast(fill, under) >= want) continue;
+    const grey = (() => { const [, a, b] = oklab(old[0]); return Math.hypot(a, b) < 0.02; })();
+    if (grey) { const c = candidates.find((x) => contrast(x, under) >= Math.max(want, 7)); if (c) { fixes.push([i, c]); continue; } }
     const own = reach(fill, under, want);
     if (own) { fixes.push([i, own]); continue; }
     let best = null, bestC = 0;

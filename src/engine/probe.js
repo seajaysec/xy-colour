@@ -128,11 +128,26 @@ function headerCells(module, machine) {
       renderer.apply(display.tick(shownControls(params, [0, 1, 2, 3]), Math.round((f * 1024) / 60), 0, 0, false,
         { held_notes: 0, note_off_serial: 0 }, 0, 0, [0, 0, 0, 0], null, { pan: 0, level: 0 }, 0, row));
     const out = {};
-    for (const m of renderer.svg().matchAll(/<path\b[^>]*>/g)) {
-      const tag = m[0], id = /\sid="([^"]*)"/.exec(tag)?.[1];
-      const cell = /\sd="M0,0 L(\d+(?:\.\d+)?),0 L\1,20 L0,20 ?Z"/.exec(tag), at = /transform="matrix\(1 0 0 1 (-?[\d.]+) (-?[\d.]+)\)"/.exec(tag);
-      if (!id || !cell || !at || +cell[1] < 40 || +cell[1] > 70 || Math.abs(+at[2]) > 0.5 || +at[1] % 60 || +at[1] < 0 || +at[1] >= 480) continue;
-      out[id] = { knob: Math.floor(+at[1] / 120), half: Math.floor(+at[1] / 60) % 2 };
+    let drawn = renderer.svg();
+    for (const m of drawn.matchAll(/href="data:image\/svg\+xml,([^"]*)"/g)) { try { drawn += decodeURIComponent(m[1]); } catch {} }
+    for (const m of drawn.matchAll(/<path\b[^>]*>/g)) {
+      const tag = m[0], id = /\sid="([^"]*)"/.exec(tag)?.[1], d = /\sd="([^"]*)"/.exec(tag)?.[1];
+      if (!id || !d || /visibility="hidden"/.test(tag)) continue;
+      const nums = d.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+      if (!/^M[^A-Za-z]*L[^A-Za-z]*L[^A-Za-z]*L[^A-Za-z]*Z?$/i.test(d.trim()) || nums.length !== 8) continue;
+      const at = /transform="matrix\(1 0 0 1 (-?[\d.]+) (-?[\d.]+)\)"/.exec(tag), dx = at ? +at[1] : 0, dy = at ? +at[2] : 0;
+      const xs = [0, 2, 4, 6].map((k) => nums[k] + dx), ys = [1, 3, 5, 7].map((k) => nums[k] + dy);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      if (!xs.every((x) => x === x0 || x === x1) || !ys.every((y) => y === y0 || y === y1)) continue;
+      if (Math.abs(y0) > 0.5 || Math.abs(y1 - 20) > 0.5 || x1 - x0 < 40 || x1 - x0 > 70 || x0 % 60 || x0 < 0 || x0 >= 480) continue;
+      out[id] = { knob: Math.floor(x0 / 120), half: Math.floor(x0 / 60) % 2, x0, x1 };
+    }
+    const boxes = Object.values(out);
+    if (Object.keys(out).length) for (const m of drawn.matchAll(/<text\b[^>]*>/g)) {
+      const tag = m[0], id = /\sid="([^"]*)"/.exec(tag)?.[1], at = /transform="matrix\(1 0 0 1 (-?[\d.]+) (-?[\d.]+)\)"/.exec(tag);
+      if (!id || !at || /visibility="hidden"/.test(tag) || +at[2] > 20 || +at[2] < 0 || +at[1] < 0 || +at[1] >= 480) continue;
+      const on = boxes.find((b) => +at[1] >= b.x0 && +at[1] < b.x1);
+      if (on) out[id] = { knob: on.knob, half: on.half, text: true };
     }
     return out;
   } catch { return {}; }
