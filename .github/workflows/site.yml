@@ -1,0 +1,51 @@
+name: site
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: astral-sh/setup-uv@v6
+      - run: sudo apt-get update -q && sudo apt-get install -yq clang lld
+      - run: git clone -q --depth 1 https://github.com/etcetc000/open-xy open-xy
+      - run: |
+          mkdir -p public
+          curl -fsSL https://open-xy.com/kit.json.gz -o public/kit.json.gz
+          gunzip -c public/kit.json.gz > kit.json
+      - uses: actions/cache@v4
+        with:
+          path: work
+          key: previews-${{ hashFiles('open-xy/catalog/machines.json') }}
+          restore-keys: previews-
+      - run: uv run --no-project --with numpy==2.3.5 python tools/build-previews.py open-xy work public/extra-previews.json kit.json
+        env:
+          CXX: clang++
+      - run: npm ci && npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

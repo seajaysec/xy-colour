@@ -1,0 +1,9 @@
+{
+ "commit": "9dd72debab5c18bad46cfe52128b7db6c3e6cf5b",
+ "files": {
+  "packs.json": {
+   "from": "catalog/packs/*.json",
+   "sha256": "cfdbcfbbc2b482120d12f5f2ea24235f19570b114d62c5e00372e147081818f7"
+  }
+ }
+}

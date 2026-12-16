@@ -1,0 +1,40 @@
+{
+ "commit": "f4c778e5c7b38a9d22c99b2f0528c4ded2683ebf",
+ "files": {
+  "mtp.mjs": {
+   "from": "builder/mtp.mjs",
+   "source_sha256": "546c49188facdef1c570f47b72e3cbd482226a055280c7008bbaf5423baded83",
+   "sha256": "98a8ff5c6e79af4a19fa22d3157abab8615edb51cfc4966443bd965ae6eb708e"
+  },
+  "stock-display.json": {
+   "from": "profiles/opxy-1.2.1.json",
+   "source_sha256": "e73b773b6af5f3ce447ab12868eac5b153719030b15d5a6383a9b71779e1faab",
+   "sha256": "f097d048079edfd64cf8d26ab0f038ee4d9471cf171c05638abe5cdb39ef5674"
+  },
+  "machines.json": {
+   "from": "catalog/machines.json",
+   "source_sha256": "7adb37d79b9e0daad88ba54c71f48866a84d56e71404cf1ad46ae8020ef7cc1f",
+   "sha256": "253045c088411a98fecfe4216fc211ab70c5ddf98f31b14ded58d764653be27c"
+  },
+  "display.mjs": {
+   "from": "sdk/browser/display.mjs",
+   "source_sha256": "7c0a8ff1e02089ea837262b9ea408eb648aa156cdb5f0b361ec8d6a964e2b025",
+   "sha256": "7c0a8ff1e02089ea837262b9ea408eb648aa156cdb5f0b361ec8d6a964e2b025"
+  },
+  "controls.mjs": {
+   "from": "sdk/browser/controls.mjs",
+   "source_sha256": "5662e85fbad0308c9a05d3713a959c5ad2c0b4af00e550f36b0ac8def36c6022",
+   "sha256": "5662e85fbad0308c9a05d3713a959c5ad2c0b4af00e550f36b0ac8def36c6022"
+  },
+  "field-engines.json": {
+   "from": "bundles/field.json (public listing)",
+   "source_sha256": "2a08e71ebb25b24506a40d54424411575c2b007813152066febc7dcd54fa3c7b",
+   "sha256": "cfe432d63490f8f7d7c9d57d37f916bc46de185852017d66325847e20259dd2e"
+  },
+  "graphics.mjs": {
+   "from": "sdk/browser/graphics.mjs",
+   "source_sha256": "a9c99be8c9a362676790761ff5db2ddaf4252a33344da7b2987bb671d5e43a2b",
+   "sha256": "a9c99be8c9a362676790761ff5db2ddaf4252a33344da7b2987bb671d5e43a2b"
+  }
+ }
+}

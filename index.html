@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: data: 'wasm-unsafe-eval'; worker-src blob: data:; style-src 'self' 'unsafe-inline'; img-src data: blob:; font-src data: blob:; connect-src 'self' https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
+<title>XY Colour</title>
+<link rel="stylesheet" href="/src/app/style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">XY Colour</div>
+  <div class="status" id="status" role="status" aria-live="polite"></div>
+  <div class="sinks">
+    <button class="btn" id="connect-open">Connect your XY</button>
+    <button class="btn hot" id="send" hidden>Send to XY</button>
+    <button class="btn" id="restore" hidden>Restore originals</button>
+    <button class="btn hot" id="save-zip">Download zip</button>
+  </div>
+  <div class="progress" id="progress" hidden><div class="progress-fill" id="progress-fill"></div></div>
+</header>
+
+<nav class="panes" id="panes" aria-label="Show">
+  <button class="pane-tab" data-pane="list">Browse</button>
+  <button class="pane-tab on" data-pane="screen">Edit</button>
+  <button class="pane-tab" data-pane="themes">Themes</button>
+</nav>
+<div class="app" id="app">
+  <aside class="pane screens" aria-label="Screens">
+    <div class="pane-head">
+      <input type="search" id="screen-search" placeholder="Find a screen" aria-label="Find a screen">
+      <div class="select-row"><label><input type="checkbox" id="select-all"> Select shown</label><span id="selected-count" class="caption"></span></div>
+    </div>
+    <div class="pane-body" id="screen-list"></div>
+  </aside>
+
+  <main class="pane stage" aria-label="Screen">
+    <div class="pane-body">
+      <div class="title"><h1 id="screen-name">No screen</h1><span id="screen-kind" class="caption"></span></div>
+      <div class="screen-wrap" id="screen-wrap"><div class="screen" id="screen"></div></div>
+      <div class="controls" id="controls">
+        <div class="encoders" id="encoders"></div>
+        <div class="holds">
+          <button class="btn" id="shift" aria-pressed="false">Shift</button>
+          <button class="btn" id="note">Hold note</button>
+          <button class="btn" id="repeat" aria-pressed="false">Repeat notes</button>
+          <button class="btn" id="guess" aria-pressed="false" hidden>Show a guess of the live parts</button>
+        </div>
+        <div class="caption still" id="still-note" hidden></div>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Edit">
+        <button class="tab on" role="tab" data-tab="colours" aria-selected="true">Colours</button>
+        <button class="tab" role="tab" data-tab="moving" aria-selected="false">Moving parts</button>
+        <button class="tab" role="tab" data-tab="part" aria-selected="false">Part</button>
+      </div>
+      <section class="card-panel tabpanel" id="palette-editor" data-panel="colours" role="tabpanel"></section>
+      <section class="card-panel tabpanel" id="moving" data-panel="moving" role="tabpanel" hidden></section>
+      <section class="card-panel tabpanel" id="inspect" data-panel="part" role="tabpanel" hidden></section>
+    </div>
+  </main>
+
+  <aside class="pane themes" aria-label="Themes">
+    <div class="pane-head">
+      <div class="apply" role="radiogroup" aria-label="Apply a theme to">
+        <span class="caption">Apply to</span>
+        <button class="chip on" data-scope="all" role="radio" aria-checked="true">All screens</button>
+        <button class="chip" data-scope="this" role="radio" aria-checked="false">This screen</button>
+        <button class="chip" data-scope="selected" role="radio" aria-checked="false" id="scope-selected">Selected</button>
+      </div>
+    </div>
+    <div class="pane-body" id="library"></div>
+    <div class="pane-foot">
+      <label class="btn small"><input type="file" id="open-files" accept=".json,.gz" multiple hidden>Open themes</label>
+      <button class="btn small" id="save-pack">Save yours as a pack</button>
+    </div>
+  </aside>
+</div>
+
+<dialog class="guide" id="guide">
+  <form method="dialog" class="guide-close"><button class="btn small quiet">Close</button></form>
+  <h1>Connect your XY</h1>
+  <p>Colour your XY's own screens too (its instruments, effects and menus) and the open-xy machines installed on it, and send them straight to it.</p>
+  <ol class="how">
+    <li>Switch the XY off, then hold <b>COM</b> while switching it on.</li>
+    <li>Press <b>track 3</b> for "dev menu" (open-xy turns it on), then <b>track 2</b> for "mtp file transfer (mac)".</li>
+    <li>Quit Field Kit, OpenMTP and Android File Transfer if they are open.</li>
+  </ol>
+  <div class="row"><button class="btn hot" id="pull">Read from the XY</button>
+    <label class="btn"><input type="file" id="open-xy" webkitdirectory multiple hidden>Or choose a copy of its content/display folder</label>
+    <button class="btn quiet" id="forget" hidden>Forget this XY</button></div>
+  <div class="terms">
+    <p>For personal use on hardware you physically own. XY Colour does not condone piracy: use only files from a device you own. Your XY's screens are read into this browser, and nothing leaves this computer.</p>
+    <p>Provided as is, without warranty of any kind. Changing your XY's files may affect how it works. Only its screen files (content/display/*.svg) are ever written; every screen Send replaces is downloaded as a backup first, and Restore originals puts them back.</p>
+  </div>
+  <p class="caption fine">Supports open-xy today; open-field support is coming soon. Not affiliated with teenage engineering.</p>
+</dialog>
+
+<script type="module" src="/src/app/main.js"></script>
+</body>
+</html>
