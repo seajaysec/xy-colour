@@ -46,7 +46,36 @@ const connected = () => S.xy.size > 0;
 let kitFailed = false;
 let heldUntil = 0;
 const status = (t, { hold = false } = {}) => { $("status").textContent = t; if (hold) heldUntil = Date.now() + 8000; };
-const save = async () => { await store.put("themes", S.themes); await store.put("global", S.global); await store.put("picks", S.picks); await store.put("tags", S.tags); };
+const save = async () => { record(); await store.put("themes", S.themes); await store.put("global", S.global); await store.put("picks", S.picks); await store.put("tags", S.tags); };
+
+const steps = { past: [], future: [], now: null, at: 0 };
+const stateNow = () => JSON.stringify({ themes: S.themes, global: S.global, picks: S.picks, tags: S.tags });
+function record() {
+  const s = stateNow();
+  if (steps.now === null) { steps.now = s; return; }
+  if (s === steps.now) return;
+  const merge = Date.now() - steps.at < 500 && steps.past.length;
+  if (!merge) { steps.past.push(steps.now); if (steps.past.length > 100) steps.past.shift(); }
+  steps.now = s; steps.at = Date.now(); steps.future = [];
+  drawUndo();
+}
+function stepTo(s) {
+  const d = JSON.parse(s);
+  S.themes = d.themes; S.global = d.global; S.picks = d.picks; S.tags = d.tags;
+  steps.now = s; steps.at = 0; cache.clear();
+  store.put("themes", S.themes); store.put("global", S.global); store.put("picks", S.picks); store.put("tags", S.tags);
+  refresh(); drawUndo();
+}
+function undo() { if (!steps.past.length) return; steps.future.push(steps.now); stepTo(steps.past.pop()); status("Undone."); }
+function redo() { if (!steps.future.length) return; steps.past.push(steps.now); stepTo(steps.future.pop()); status("Redone."); }
+function drawUndo() { $("undo").disabled = !steps.past.length; $("redo").disabled = !steps.future.length; }
+$("undo").onclick = undo; $("redo").onclick = redo;
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest?.("input[type=text], input:not([type]), textarea, [contenteditable]")) return;
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key.toLowerCase() === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if (mod && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) { e.preventDefault(); redo(); }
+});
 
 const machineOf = (name) => S.kit?.byFile.get(name) ?? null;
 const template = () => S.kit?.screenTemplate ?? '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
@@ -186,9 +215,9 @@ function applyTheme(id, only = null) {
   changed();
 }
 const changed = () => { save(); refresh(); };
-function offerUndo(text, undo) {
+function offerUndo(text) {
   const b = el("button", { className: "btn small", textContent: "Undo" });
-  b.onclick = () => { undo(); status("Undone."); };
+  b.onclick = () => undo();
   $("status").replaceChildren(text + " ", b);
   heldUntil = Date.now() + 8000;
 }
@@ -1174,6 +1203,7 @@ $("restore").onclick = async (e) => {
   if (S.kit || connected()) status(`${listed().length} screens. Pick a theme on the right.`);
   loadFieldMotion();
   ensureKit();
+  steps.now = stateNow(); drawUndo();
   refresh();
   probeAll();
 })();
