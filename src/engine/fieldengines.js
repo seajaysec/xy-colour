@@ -1,6 +1,6 @@
 import { applyOverrides, checkStrict } from "./svgdoc.js";
 import { check, toClassic, expand, classicTable, shape, shapeHash } from "./stockmap.js";
-import { deriveRoles, neutral, fillDefaults, legibleCandidates } from "./theme.js";
+import { deriveRoles, neutral, fillDefaults, legibleCandidates, coversScreen, turnedOver } from "./theme.js";
 import { legibleTexts } from "./legible.js";
 import { knobAt, lightness, hex } from "./colour.js";
 import { machineTheme } from "./machine.js";
@@ -67,7 +67,8 @@ export function recolourFieldEngine(name, text, theme, ctx = {}) {
   checkStrict(name, text, out);
     return out;
   }
-  const T = machineTheme(theme);
+  let T = machineTheme(theme);
+  if (T.ramp && lightness(T.ramp.bg) >= 0.5 && !coversScreen(text)) T = turnedOver(T);
   const roles = deriveRoles(T);
   const light = lightness(T.ramp ? T.ramp.bg : "#000000") >= 0.5;
   let out = text.replace(/((?:fill|stroke|stop-color)=")(#[0-9A-Fa-f]{6}|#[0-9A-Fa-f]{3})(")/g, (m0, a, c, z) => {

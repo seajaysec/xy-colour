@@ -134,7 +134,7 @@ export function reach(c, under, want = 4.5) {
   return null;
 }
 
-export function legibleTexts(before, after, candidates, { ground = "#000000", groundBefore = "#000000", keep = null, underOf = null } = {}) {
+export function legibleTexts(before, after, candidates, { ground = "#000000", groundBefore = "#000000", keep = null, underOf = null, hints = false } = {}) {
   const was = pairs(before, groundBefore).out;
   const { out, els } = pairs(after, ground);
   const fixes = [];
@@ -144,7 +144,7 @@ export function legibleTexts(before, after, candidates, { ground = "#000000", gr
     const score = (c) => Math.min(...unders.map((u) => contrast(c, u)));
     under = unders.reduce((w, u) => (contrast(fill, u) < contrast(fill, w) ? u : w), under);
     const old = was.get(i), want = needs(size);
-    if (!old || contrast(old[0], old[1]) < 3 || score(fill) >= want) continue;
+    if (!old || contrast(old[0], old[1]) < (hints ? 1.6 : 3) || score(fill) >= want) continue;
     const grey = (() => { const [, a, b] = oklab(old[0]); return Math.hypot(a, b) < 0.02; })();
     if (grey) { const c = candidates.find((x) => score(x) >= Math.max(want, 7)); if (c) { fixes.push([i, c]); continue; } }
     const own = reach(fill, under, want);

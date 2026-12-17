@@ -102,8 +102,9 @@ export function paletteSwatches(theme, s) {
 }
 
 export function recolourStock(name, text, theme, ctx = {}) {
-  if (theme.ramp && theme.base !== "field" && lightness(theme.ramp.bg) >= 0.5 && name !== "palette.svg" && !coversScreen(text))
-    theme = { ...theme, ramp: { bg: "#000000", mid: theme.ramp.mid, fg: theme.ramp.bg } };
+  if (theme.ramp && theme.base !== "field" && lightness(theme.ramp.bg) >= 0.5 && name !== "palette.svg" &&
+      (name === "presetbrowser.svg" || (!coversScreen(text) && lightArea(text) < 0.1)))
+    theme = turnedOver(theme);
   const roles = deriveRoles(theme);
   const recolour = makeRecolour(roles, ctx.own ?? (theme.base === "field" ? undefined : OWN_ALL));
   let after;
@@ -115,6 +116,7 @@ export function recolourStock(name, text, theme, ctx = {}) {
     after = name === "palette.svg" ? paletteSwatches(theme, text) : recolour(name, darkCard(name, text, theme), {}, null);
   }
   if (theme.ramp && theme.base !== "field" && neutral(theme, 0) !== "#000000") after = fillDefaults(after, neutral(theme, 0));
+  if (name === "presetbrowser.svg" && theme.base !== "field" && theme.base !== "stock") after = dimGroup(after, "full", neutral(theme, 0), 0.6);
   if (theme.base !== "field" && theme.base !== "stock" && name !== "palette.svg") after = legibleTexts(text, after, legibleCandidates(theme), { ground: coversScreen(after) ? neutral(theme, 0) : "#000000" });
   after = applyOverrides(after, ctx.tags?.[name], roles);
   after = applyOverrides(after, theme.overrides?.[name], roles);
@@ -139,7 +141,23 @@ export function darkCard(name, text, theme) {
   return out;
 }
 
-function coversScreen(s) {
+function dimGroup(s, id, toward, by) {
+  const els = elements(s), g = els.find((e) => e.id === id);
+  if (!g) return s;
+  const part = s.slice(g.start, g.end).replace(/((?:fill|stroke)=")(#[0-9A-Fa-f]{6})(")/g, (m, a, c, z) => a + mix(c, toward, by) + z);
+  return s.slice(0, g.start) + part + s.slice(g.end);
+}
+export const turnedOver = (theme) => ({ ...theme, ramp: { bg: "#000000", mid: theme.ramp.mid, fg: theme.ramp.bg } });
+function lightArea(s) {
+  let area = 0;
+  for (const m of s.matchAll(/<(rect|path|polygon|polyline|circle|ellipse)\b[^>]*>/g)) {
+    if (/display="none"|visibility="hidden"/.test(m[0])) continue;
+    const fill = /fill="(#[0-9A-Fa-f]{6})"/.exec(m[0])?.[1], b = boxOf(m[0], m[1]);
+    if (fill && b && lightness(fill) > 0.25) area += Math.max(0, Math.min(480, b[2]) - Math.max(0, b[0])) * Math.max(0, Math.min(220, b[3]) - Math.max(0, b[1]));
+  }
+  return area / (480 * 220);
+}
+export function coversScreen(s) {
   for (const m of s.matchAll(/<(rect|path|polygon|polyline)\b[^>]*>/g)) {
     if (/fill="none"|display="none"|visibility="hidden"/.test(m[0])) continue;
     const b = boxOf(m[0], m[1]);

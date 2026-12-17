@@ -132,7 +132,7 @@ export function recolourMachine(name, text, machine, probed, theme, ctx = {}) {
   }
   if (T.ramp && neutral(T, 0) !== "#000000") out = fillDefaults(out, neutral(T, 0));
   const underOf = new Map(own.filter((o) => o.kind === "header" && o.half != null && !o.cell).map((o) => [o.index, roles.KNOBS[o.knob][o.half]]));
-  if (theme.base !== "field") out = legibleTexts(text, out, legibleCandidates(T), { ground: neutral(T, 0), underOf });
+  if (theme.base !== "field") out = legibleTexts(text, out, legibleCandidates(T), { ground: neutral(T, 0), underOf, hints: true });
   out = applyOverrides(out, ctx.tags?.[name], roles);
   out = applyOverrides(out, theme.overrides?.[name], roles);
   if (theme.classic) out = toClassic(out, classicTable());
