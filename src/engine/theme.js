@@ -1,6 +1,6 @@
 import { fieldRoles, makeRecolour, groupSpans, check, toClassic, expand, classicTable, OWN_ALL } from "./stockmap.js";
 import { requireField, fieldTwinOf } from "./field.js";
-import { legibleTexts } from "./legible.js";
+import { legibleTexts, boxOf } from "./legible.js";
 import { greyHex, mix, contrast, lightness, hex, isGreyish, oklab, fromOklab } from "./colour.js";
 import { applyOverrides, elements, checkStrict } from "./svgdoc.js";
 
@@ -102,6 +102,8 @@ export function paletteSwatches(theme, s) {
 }
 
 export function recolourStock(name, text, theme, ctx = {}) {
+  if (theme.ramp && theme.base !== "field" && lightness(theme.ramp.bg) >= 0.5 && name !== "palette.svg" && !coversScreen(text))
+    theme = { ...theme, ramp: { bg: "#000000", mid: theme.ramp.mid, fg: theme.ramp.bg } };
   const roles = deriveRoles(theme);
   const recolour = makeRecolour(roles, ctx.own ?? (theme.base === "field" ? undefined : OWN_ALL));
   let after;
@@ -138,11 +140,10 @@ export function darkCard(name, text, theme) {
 }
 
 function coversScreen(s) {
-  for (const m of s.matchAll(/<(rect|path)\b[^>]*>/g)) {
-    const tag = m[0];
-    if (/fill="none"/.test(tag)) continue;
-    if (m[1] === "rect") { const n = (a) => parseFloat(new RegExp(`\\s${a}="([^"]*)"`).exec(tag)?.[1] ?? "0"); if (n("x") <= 0 && n("y") <= 0 && n("width") >= 480 && n("height") >= 220) return true; }
-    else if (/d="M472,220H8|d="M0,0 ?L480,0 ?L480,220 ?L0,220|d="M0 0 L480 0 L480 220 L0 220/.test(tag)) return true;
+  for (const m of s.matchAll(/<(rect|path|polygon|polyline)\b[^>]*>/g)) {
+    if (/fill="none"|display="none"|visibility="hidden"/.test(m[0])) continue;
+    const b = boxOf(m[0], m[1]);
+    if (b && b[0] <= 1 && b[1] <= 1 && b[2] >= 479 && b[3] >= 219) return true;
   }
   return false;
 }

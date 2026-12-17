@@ -67,7 +67,7 @@ function parseTransform(s) {
 }
 const apply = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
 
-const SHAPE = new Set(["rect", "circle", "ellipse", "polygon", "path"]);
+const SHAPE = new Set(["rect", "circle", "ellipse", "polygon", "polyline", "path"]);
 function pairs(text, ground) {
   const els = elements(text), tags = els.map((e) => text.slice(e.start, e.openEnd));
   const fillOf = (i) => { for (let p = i; p >= 0; p = els[p].parent) { const c = attr(tags[p], "fill"); if (c === "none") return null; if (c) return hex(c); } return "#000000"; };
@@ -107,8 +107,9 @@ function pairs(text, ground) {
       }
       found.set(here, (found.get(here) ?? 0) + 1);
     }
-    const under = [...found].sort((p, q) => q[1] - p[1] || (q[0] === ground) - (p[0] === ground))[0][0];
-    out.set(i, [fill, under, size]);
+    const ranked = [...found].sort((p, q) => q[1] - p[1] || (q[0] === ground) - (p[0] === ground));
+    const many = ranked.filter(([, n]) => n >= 2).map(([c]) => c);
+    out.set(i, [fill, ranked[0][0], size, many.length > 1 ? many : [ranked[0][0]]]);
   });
   return { out, els, tags };
 }
@@ -137,19 +138,21 @@ export function legibleTexts(before, after, candidates, { ground = "#000000", gr
   const was = pairs(before, groundBefore).out;
   const { out, els } = pairs(after, ground);
   const fixes = [];
-  for (let [i, [fill, under, size]] of out) {
+  for (let [i, [fill, under, size, unders]] of out) {
     if (keep?.has(i)) continue;
-    if (underOf?.has(i)) under = underOf.get(i);
+    if (underOf?.has(i)) { under = underOf.get(i); unders = [under]; }
+    const score = (c) => Math.min(...unders.map((u) => contrast(c, u)));
+    under = unders.reduce((w, u) => (contrast(fill, u) < contrast(fill, w) ? u : w), under);
     const old = was.get(i), want = needs(size);
-    if (!old || contrast(old[0], old[1]) < 3 || contrast(fill, under) >= want) continue;
+    if (!old || contrast(old[0], old[1]) < 3 || score(fill) >= want) continue;
     const grey = (() => { const [, a, b] = oklab(old[0]); return Math.hypot(a, b) < 0.02; })();
-    if (grey) { const c = candidates.find((x) => contrast(x, under) >= Math.max(want, 7)); if (c) { fixes.push([i, c]); continue; } }
+    if (grey) { const c = candidates.find((x) => score(x) >= Math.max(want, 7)); if (c) { fixes.push([i, c]); continue; } }
     const own = reach(fill, under, want);
-    if (own) { fixes.push([i, own]); continue; }
+    if (own && score(own) >= want) { fixes.push([i, own]); continue; }
     let best = null, bestC = 0;
-    for (const c of candidates) { const k = contrast(c, under); if (k >= want) { best = c; bestC = k; break; } if (k > bestC) { best = c; bestC = k; } }
-    if (bestC < want) for (const c of ["#000000", "#FFFFFF"]) { const k = contrast(c, under); if (k > bestC) { best = c; bestC = k; } }
-    if (best && bestC > contrast(fill, under)) fixes.push([i, best]);
+    for (const c of candidates) { const k = score(c); if (k >= want) { best = c; bestC = k; break; } if (k > bestC) { best = c; bestC = k; } }
+    if (bestC < want) for (const c of ["#000000", "#FFFFFF"]) { const k = score(c); if (k > bestC) { best = c; bestC = k; } }
+    if (best && bestC > score(fill)) fixes.push([i, best]);
   }
   if (!fixes.length) return after;
   let s = after;
