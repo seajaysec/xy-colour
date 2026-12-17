@@ -259,3 +259,7 @@ input[type=checkbox] { accent-color: var(--ink); width: 15px; height: 15px; }
 .fam .one input { width: 28px; height: 22px !important; }
 
 .show-tabs { display: flex; gap: .3rem; margin: .4rem 0 0; }
+
+.edit-bars { display: flex; gap: .5rem; flex-wrap: wrap; }
+.edit-bars .name-bar { margin: .4rem 0; padding: .35rem .6rem; flex: 1 1 18rem; }
+.edit-bars .name-bar input { padding: .2rem .4rem; font-size: 15px; }

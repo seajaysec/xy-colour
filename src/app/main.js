@@ -165,23 +165,44 @@ const newId = (() => { let n = 0; return () => "mine-" + Date.now().toString(36)
 
 function editable() {
   let t = themeFor(S.screen);
-  if (t.user && !t.port) return t;
+  const others = listed().filter((n) => n !== S.screen && themeFor(n).id === t.id).length;
+  if (t.user && !t.port && !others) return t;
   const copy = { id: newId(), user: true, group: "Mine", name: t.port ? `${titleOf(S.screen)} · Meadow` : t.name + "*",
                  ramp: t.knobs ? structuredClone(t.ramp) : { bg: "#000000", mid: null, fg: "#CED1C3" },
                  knobs: structuredClone(familiesOf(t)), overrides: structuredClone(t.overrides ?? {}), ...(t.swatches ? { swatches: { ...t.swatches } } : {}) };
   S.themes.unshift(copy);
-  if (S.global === t.id) S.global = copy.id;
-  for (const [k, v] of Object.entries(S.picks)) if (v === t.id) S.picks[k] = copy.id;
-  if (themeFor(S.screen).id !== copy.id) S.picks[S.screen] = copy.id;
+  S.picks[S.screen] = copy.id;
   if (t.port) portThemes.delete(t.machine);
+  if (others) copy.spreadFrom = t.id;
   askName(copy, t.name);
   return copy;
+}
+function drawSpread() {
+  const t = S.screen && themeFor(S.screen), from = t?.spreadFrom && themeById(t.spreadFrom);
+  const others = from && from.id === t.spreadFrom && listed().some((n) => n !== S.screen && themeFor(n).id === from.id);
+  if (!others) { $("spread-bar").hidden = true; return; }
+  offerSpread(from, t);
+}
+function offerSpread(from, to) {
+  const bar = $("spread-bar"); bar.hidden = false;
+  $("spread-text").textContent = `This change is on ${titleOf(S.screen)} only.`;
+  $("spread-go").textContent = `Use on every screen with ${from.name}`;
+  $("spread-go").onclick = () => spread(from.id, to.id);
+}
+function spread(fromId, toId) {
+  let n = 0;
+  if (S.global === fromId) { S.global = toId; n++; }
+  for (const [k, v] of Object.entries(S.picks)) if (v === fromId) { S.picks[k] = toId; n++; }
+  if (S.global === toId && S.picks[S.screen] === toId) delete S.picks[S.screen];
+  const to = themeById(toId); delete to.spreadFrom;
+  $("spread-bar").hidden = true;
+  status(`${to.name} on every screen that had ${themeById(fromId)?.name ?? "it"}.`);
+  changed();
 }
 let naming = null;
 function askName(t, from) {
   naming = t.id;
   const bar = $("name-bar"); bar.hidden = false;
-  $("name-from").textContent = from;
   const input = $("name-input"); input.value = t.name.replace(/\*$/, "") + " (mine)";
   const done = (keep) => {
     const mine = S.themes.find((x) => x.id === naming);
@@ -352,6 +373,7 @@ function stateFor(name) {
 }
 function drawStage({ panels = true } = {}) {
   live?.stop(); live = null;
+  drawSpread();
   const name = S.screen;
   if (!name) {
     $("screen").replaceChildren(); $("screen-name").textContent = "No screens yet"; $("screen-kind").textContent = "";
@@ -736,7 +758,9 @@ function drawInspect() {
       const role = roleOf(own, a, full, k, t);
       if (role) host.append(el("div", { className: "row everywhere" },
         Object.assign(el("button", { className: "btn small hot", textContent: `Use for ${role.label} on every screen` }),
-          { onclick: () => { const e = editable(); role.apply(e, o[a]); set({ [a]: null }, false); status(`${e.name}: ${role.label} is now ${o[a]} on every screen.`); changed(); } })));
+          { onclick: () => { const e = editable(); role.apply(e, o[a]); set({ [a]: null }, false);
+            if (!$("spread-bar").hidden) $("spread-go").click(); else changed();
+            status(`${e.name}: ${role.label} is now ${o[a]} on every screen.`); } })));
     }
   }
   if (firstPaint("stroke")) {
@@ -1264,7 +1288,7 @@ $("restore").onclick = async (e) => {
 };
 
 (async () => {
-  S.themes = ((await store.get("themes")) ?? []).flatMap((t) => { try { return [{ ...cleanTheme(t), id: t.id, user: true, group: "Mine", ...(t.from ? { from: t.from } : {}) }]; } catch { return []; } });
+  S.themes = ((await store.get("themes")) ?? []).flatMap((t) => { try { return [{ ...cleanTheme(t), id: t.id, user: true, group: "Mine", ...(t.from ? { from: t.from } : {}), ...(typeof t.spreadFrom === "string" ? { spreadFrom: t.spreadFrom } : {}) }]; } catch { return []; } });
   S.global = currentId((await store.get("global")) ?? "palette-tide");
   S.picks = Object.fromEntries(Object.entries((await store.get("picks")) ?? {}).map(([k, v]) => [k, currentId(v)]));
   S.tags = cleanTags((await store.get("tags")) ?? {}).tags;

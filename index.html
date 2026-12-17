@@ -53,10 +53,16 @@
         </div>
         <div class="caption still" id="still-note" hidden></div>
       </div>
-      <div class="name-bar" id="name-bar" hidden>
-        <span>New theme from <b id="name-from"></b>. Name it</span>
-        <input id="name-input" maxlength="60" aria-label="Name for your new theme">
-        <button class="btn small hot" id="name-keep">Keep</button>
+      <div class="edit-bars">
+        <div class="name-bar" id="spread-bar" hidden>
+          <span id="spread-text"></span>
+          <button class="btn small hot" id="spread-go"></button>
+        </div>
+        <div class="name-bar" id="name-bar" hidden>
+          <span>Name it</span>
+          <input id="name-input" maxlength="60" aria-label="Name for your new theme">
+          <button class="btn small" id="name-keep">Keep</button>
+        </div>
       </div>
       <div class="tabs" role="tablist" aria-label="Edit">
         <button class="tab on" role="tab" data-tab="colours" aria-selected="true">Colours</button>
