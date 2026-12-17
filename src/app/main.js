@@ -617,9 +617,43 @@ function colourInput(value, apply, title) {
   const i = el("input", { type: "color", value: value.toLowerCase(), title: title ?? value });
   let timer;
   i.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { apply(i.value.toUpperCase()); drawStage({ panels: false }); }, 50); });
-  i.addEventListener("change", () => { clearTimeout(timer); apply(i.value.toUpperCase()); commitInPlace(); });
+  i.addEventListener("change", () => { clearTimeout(timer); apply(i.value.toUpperCase()); remember(i.value); commitInPlace(); });
+  i.addEventListener("click", (e) => {
+    if (!pickedColour) return;
+    e.preventDefault(); i.value = pickedColour.toLowerCase();
+    i.dispatchEvent(new Event("change", { bubbles: true })); disarm();
+  });
+  i.addEventListener("dragover", (e) => { if (e.dataTransfer.types.includes("text/x-xy-colour")) e.preventDefault(); });
+  i.addEventListener("drop", (e) => { const c = e.dataTransfer.getData("text/x-xy-colour"); if (!c) return; e.preventDefault(); i.value = c.toLowerCase(); i.dispatchEvent(new Event("change", { bubbles: true })); });
   return i;
 }
+
+let pickedColour = null;
+const mine = { pinned: [], recent: [] };
+function remember(c) {
+  c = c.toUpperCase();
+  mine.recent = [c, ...mine.recent.filter((x) => x !== c)].slice(0, 8);
+  store.put("mycolours", mine); drawMine();
+}
+function disarm() { pickedColour = null; document.body.classList.remove("arming"); drawMine(); status(""); }
+function drawMine() {
+  const host = $("my-colours"); if (!host) return;
+  const chip = (c, pinned) => {
+    const b = el("button", { className: "swatch" + (pickedColour === c ? " on" : ""), title: `${c}${pinned ? " (yours; right-click to remove)" : ""}: click, then a colour square` });
+    b.style.background = c; b.draggable = true;
+    b.onclick = () => { if (pickedColour === c) return disarm(); pickedColour = c; document.body.classList.add("arming"); drawMine(); status(`Click a colour square to make it ${c}. Esc to stop.`); };
+    b.ondragstart = (e) => e.dataTransfer.setData("text/x-xy-colour", c);
+    if (pinned) b.oncontextmenu = (e) => { e.preventDefault(); mine.pinned = mine.pinned.filter((x) => x !== c); store.put("mycolours", mine); drawMine(); };
+    return b;
+  };
+  const add = colourInput(mine.recent[0] ?? "#FF8800", () => {}, "Add a colour of yours");
+  add.classList.add("add");
+  add.addEventListener("change", () => { const c = add.value.toUpperCase(); if (!mine.pinned.includes(c)) mine.pinned.push(c); store.put("mycolours", mine); drawMine(); });
+  host.replaceChildren(el("span", { className: "label", textContent: "Your colours" }),
+    ...mine.pinned.map((c) => chip(c, true)), add,
+    ...(mine.recent.length ? [el("span", { className: "caption", textContent: "recent" }), ...mine.recent.filter((c) => !mine.pinned.includes(c)).map((c) => chip(c, false))] : []));
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pickedColour) disarm(); });
 function slider(props, apply) {
   const r = el("input", { type: "range", ...props });
   let timer;
@@ -1372,6 +1406,7 @@ $("restore").onclick = async (e) => {
   loadFieldMotion();
   ensureKit();
   steps.now = stateNow(); drawUndo();
+  Object.assign(mine, (await store.get("mycolours")) ?? {}); drawMine();
   refresh();
   probeAll();
 })();

@@ -269,3 +269,11 @@ input[type=checkbox] { accent-color: var(--ink); width: 15px; height: 15px; }
 .paints .wells input { width: 34px; height: 26px; }
 
 .chipc { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; border: 1px solid var(--line); }
+
+.my-colours { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin: .3rem 0; min-height: 30px; }
+.my-colours .label { font-size: 13px; color: var(--dim); margin-right: .2rem; }
+.my-colours .swatch { width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--line); padding: 0; cursor: pointer; }
+.my-colours .swatch.on { outline: 2px solid #d4ff3a; outline-offset: 2px; }
+.my-colours input.add { width: 26px; height: 26px; }
+.my-colours .caption { margin-left: .4rem; }
+body.arming input[type=color] { cursor: copy; outline: 1px dashed #d4ff3a; }
