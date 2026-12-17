@@ -1,11 +1,11 @@
 import { PRESETS, currentId } from "../presets/index.js";
 import { recolourStock, deriveRoles, neutral, cleanTheme, cleanTags, cleanOverride } from "../engine/theme.js";
-import { universal, SKIP, classicTable, OWN_ALL } from "../engine/stockmap.js";
+import { universal, SKIP, classicTable, OWN_ALL, shape, sameShape } from "../engine/stockmap.js";
 import { fieldColours, fieldFamilies } from "../engine/field.js";
 import FIELD_ENGINES from "../../vendor/open-xy/field-engines.json";
 import { stockOwnership, ownerOf } from "../engine/ownership.js";
-import { elements, keyOf, find, checkStrict } from "../engine/svgdoc.js";
-import { contrast, lightness, oklab } from "../engine/colour.js";
+import { elements, keyOf, find, checkStrict, attr } from "../engine/svgdoc.js";
+import { contrast, lightness, oklab, isGreyish, hex } from "../engine/colour.js";
 import { recolourMachine, machineOwnership } from "../engine/machine.js";
 import { recolourFieldEngine, fieldEngineOwnership, withFieldColours } from "../engine/fieldengines.js";
 import { meadowPort } from "../engine/related.js";
@@ -52,7 +52,19 @@ const machineOf = (name) => S.kit?.byFile.get(name) ?? null;
 const template = () => S.kit?.screenTemplate ?? '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
 const kindOf = (name) => STOCK.has(name) ? "stock" : name.startsWith("field") && !MACHINE.has(name) ? "meadow" : (MACHINE.has(name) || machineOf(name)) ? "machine" : "other";
 const themeable = (name) => name.endsWith(".svg") && ((kindOf(name) === "stock" && !SKIP.test(name)) || kindOf(name) === "machine" || (kindOf(name) === "meadow" && S.xy.has(name)));
-const srcOf = (name) => S.xy.get(name) ?? (machineOf(name) ? Kit.composed(S.kit, machineOf(name)) : null);
+const cleanCache = new Map();
+function cleanMachine(name) {
+  const m = machineOf(name), dev = S.xy.get(name);
+  if (!m || !dev) return null;
+  const key = name + "\u0000" + dev.length;
+  if (!cleanCache.has(key)) {
+    const own = Kit.composed(S.kit, m);
+    cleanCache.set(key, own === dev ? null : sameShape(shape(own), shape(dev)) ? own : null);
+  }
+  return cleanCache.get(key);
+}
+const srcOf = (name) => cleanMachine(name) ?? S.xy.get(name) ?? (machineOf(name) ? Kit.composed(S.kit, machineOf(name)) : null);
+const recolouredOnXY = () => new Map([...S.xy.keys()].flatMap((n) => { const c = cleanMachine(n); return c ? [[n, c]] : []; }));
 const FIELD_TITLES = new Map(FIELD_ENGINES.map((e) => [e.id + ".svg", e.title]));
 const fieldEngineName = (n) => FIELD_TITLES.get(n) ?? "Field " + n.replace(/^field/, "").replace(/\.svg$/, "");
 const titleOf = (name) => machineOf(name)?.name ?? (kindOf(name) === "meadow" ? fieldEngineName(name) : name.replace(/\.svg$/, "").replace(/_/g, " "));
@@ -155,16 +167,17 @@ function keepPort(t) {
   S.themes.unshift(kept); portThemes.delete(t.machine);
   return kept.id;
 }
-function applyTheme(id) {
+function applyTheme(id, only = null) {
   const t = themeById(id);
   if (t.port) id = keepPort(t);
   const name = themeById(id).name;
-  if (S.scope === "all") {
+  const scope = only ?? (S.chosen.size ? "selected" : "all");
+  if (scope === "all") {
     const before = { global: S.global, picks: { ...S.picks } };
     S.global = id; S.picks = {};
     offerUndo(`${name} on every screen.`, () => { S.global = before.global; S.picks = before.picks; changed(); });
   }
-  else if (S.scope === "this") { S.picks[S.screen] = id; status(`${name} on ${titleOf(S.screen)}.`); }
+  else if (scope === "this") { S.picks[S.screen] = id; status(`${name} on ${titleOf(S.screen)} only.`); }
   else {
     if (!S.chosen.size) { status("Tick screens in the list on the left first."); return; }
     for (const n of S.chosen) S.picks[n] = id;
@@ -618,6 +631,12 @@ function drawInspect() {
     const row = el("div", { className: "row" }, el("span", { className: "label", textContent: label }), colourInput(full, (v) => set({ [a]: v }, false)));
     if (o[a]) row.append(reset(() => set({ [a]: null })));
     host.append(row);
+    if (o[a]) {
+      const role = roleOf(own, a, full, k, t);
+      if (role) host.append(el("div", { className: "row everywhere" },
+        Object.assign(el("button", { className: "btn small hot", textContent: `Use for ${role.label} on every screen` }),
+          { onclick: () => { const e = editable(); role.apply(e, o[a]); set({ [a]: null }, false); status(`${e.name}: ${role.label} is now ${o[a]} on every screen.`); changed(); } })));
+    }
   }
   if (firstPaint("stroke")) {
     const w = slider({ min: 0.25, max: 6, step: 0.25, value: o.strokeWidth ?? node?.getAttribute?.("stroke-width") ?? 1 }, (v) => set({ strokeWidth: v }, false));
@@ -627,6 +646,20 @@ function drawInspect() {
   host.append(el("div", { className: "row" }, el("span", { className: "label", textContent: "See-through" }), op, o.opacity != null ? reset(() => set({ opacity: null })) : null));
   if (o.opacity != null) note("Not yet confirmed to draw on the XY.", "caption warn");
   if (Object.keys(o).length > 1) host.append(el("div", { className: "row" }, reset(() => set({ fill: null, stroke: null, strokeWidth: null, opacity: null }), "Reset this part")));
+}
+
+function roleOf(tag, attrName, shownColour, knob, t) {
+  const orig = (attr(tag, attrName) ?? "#000000").toUpperCase(), lvl = isGreyish(orig) ? hex(orig)[0] : null;
+  const ramp = (e) => (e.ramp ??= { bg: "#000000", mid: null, fg: "#CED1C3" });
+  const full = /\swidth="4[78]\d/.test(tag) && /\sheight="2[12]\d/.test(tag);
+  if (full || lvl === 0) return { label: "the background", apply: (e, c) => { ramp(e).bg = c; } };
+  if (knob != null) {
+    const fam = familiesOf(t)[knob], i = fam.findIndex((x) => x.toUpperCase() === shownColour.toUpperCase());
+    if (i >= 0) return { label: `knob ${knob + 1}'s ${["darkest", "dark", "own", "light", "lightest"][i]} shade`, apply: (e, c) => { e.knobs[knob][i] = c; } };
+  }
+  if (lvl != null && lvl >= 0xcd) return { label: "the text and light greys", apply: (e, c) => { ramp(e).fg = c; } };
+  if (lvl != null) return { label: "the middle greys", apply: (e, c) => { ramp(e).mid = c; } };
+  return null;
 }
 
 let cardPics = [];
@@ -647,7 +680,6 @@ function drawLibrary() {
   }
   host.scrollTop = top;
   countChosen();
-  for (const b of document.querySelectorAll("[data-scope]")) b.classList.toggle("on", b.dataset.scope === S.scope);
 }
 function themeCard(t, on) {
   const pic = el("div", { className: "pic" });
@@ -687,6 +719,7 @@ function cardMenu(card, t) {
   const menu = el("div", { className: "menu" });
   const item = (label, fn) => menu.append(Object.assign(el("button", { textContent: label }), { onclick: (e) => { e.stopPropagation(); menu.remove(); fn(); } }));
   const portable = () => cleanTheme({ ...t, knobs: familiesOf(t), ramp: t.knobs ? t.ramp : { bg: "#000000", mid: null, fg: "#CED1C3" } });
+  if (S.screen) item("Only this screen", () => applyTheme(t.id, "this"));
   item("Save as a file", () => download(new Blob([JSON.stringify({ format: "xy-colour-theme/1", theme: portable() }, null, 1)], { type: "application/json" }), `${slug(t.name)}.xy-theme.json`));
   if (t.user) {
     item("Rename", () => renameCard(card, t));
@@ -711,7 +744,6 @@ function renameCard(card, t) {
   input.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") finish(true); if (e.key === "Escape") finish(false); };
   input.onblur = () => finish(true);
 }
-for (const b of document.querySelectorAll("[data-scope]")) b.onclick = () => { S.scope = b.dataset.scope; chosenChanged(); };
 const slug = (s) => s.replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "theme";
 
 async function offerMeadowVersion(m) {
@@ -776,14 +808,13 @@ function drawScreens() {
   countChosen();
 }
 function chosenChanged() {
-  if (S.chosen.size && S.scope !== "selected") S.scope = "selected";
-  if (!S.chosen.size && S.scope === "selected") S.scope = "all";
-  for (const b of document.querySelectorAll("[data-scope]")) { b.classList.toggle("on", b.dataset.scope === S.scope); b.setAttribute("aria-checked", String(b.dataset.scope === S.scope)); }
+  $("apply-note").textContent = S.chosen.size
+    ? `Click a theme to put it on the ${S.chosen.size} screen${S.chosen.size > 1 ? "s" : ""} you ticked.`
+    : "Click a theme to put it on every screen.";
   countChosen();
 }
 function countChosen() {
   $("selected-count").textContent = S.chosen.size ? `${S.chosen.size} selected` : "";
-  $("scope-selected").textContent = S.chosen.size ? `Selected (${S.chosen.size})` : "Selected";
 }
 $("screen-search").oninput = (e) => { S.search = e.target.value; drawScreens(); };
 $("select-all").onchange = (e) => {
@@ -1082,9 +1113,10 @@ async function sendFiles(files, label, { restoring = false } = {}) {
   try {
     await device.send(files, {
       onProgress: (p, n) => status(`${label} ${n} ${Math.round(p * 100)}%`),
-      keep: async (name, bytes) => { backup.set(name, bytes); if (!restoring && !originals[name]) { originals[name] = { bytes, written: null }; await store.put("originals2", originals); } },
+      keep: async (name, bytes) => { backup.set(name, bytes); if (!restoring && !originals[name]) { const clean = cleanMachine(name); originals[name] = { bytes: clean ? new TextEncoder().encode(clean) : bytes, written: null }; await store.put("originals2", originals); } },
       wrote: async (name, bytes) => {
         sent++; S.device.set(name, bytes);
+        if (restoring) { S.xy.set(name, universal(dec.decode(bytes))); await store.put("xy", Object.fromEntries(S.xy)); }
         if (restoring) delete originals[name]; else if (originals[name]) originals[name].written = await sha(bytes);
         await store.put("originals2", originals); await store.put("device", Object.fromEntries(S.device));
       },
@@ -1111,10 +1143,13 @@ $("send").onclick = async (e) => {
   });
 };
 $("restore").onclick = async (e) => {
-  const button = e.currentTarget, originals = (await store.get("originals2")) ?? {}, names = Object.keys(originals);
-  if (!names.length) { status("Nothing to restore: this page has not replaced any screens."); return; }
+  const button = e.currentTarget, originals = (await store.get("originals2")) ?? {};
+  const files = new Map(Object.entries(originals).map(([n, r]) => [n, r.bytes]));
+  for (const [n, own] of recolouredOnXY()) if (!files.has(n)) files.set(n, new TextEncoder().encode(own));
+  const names = [...files.keys()];
+  if (!names.length) { status("Nothing to restore: every screen on the XY is as it came."); return; }
   arm(button, `Restore ${names.length}?`, async () => {
-    const { sent, error } = await sendFiles(new Map(names.map((n) => [n, originals[n].bytes])), "Restoring", { restoring: true });
+    const { sent, error } = await sendFiles(files, "Restoring", { restoring: true });
     status(error ? `Stopped after ${sent} of ${names.length}: ${error.message}` : `Restored ${sent} screens. Press track 2 on the XY to restart.`);
   });
 };
