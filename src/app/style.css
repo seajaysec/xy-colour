@@ -240,3 +240,14 @@ input[type=checkbox] { accent-color: var(--ink); width: 15px; height: 15px; }
   .title h1 { font-size: 18px; }
 }
 #note { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+.pull-status { margin: .8rem 0 0; padding: .7rem .9rem; border-radius: 10px; background: var(--deep); border: 1px solid var(--line); font-size: 15px; }
+.pull-status.good { border-color: #3aa36b; }
+.pull-status.slow { border-color: #c79a2b; }
+.pull-status.bad { border-color: #d0573f; }
+.progress-mini { height: 6px; margin-top: .5rem; background: var(--line); border-radius: 3px; overflow: hidden; }
+.progress-mini > div { height: 100%; width: 0; background: #d4ff3a; transition: width .2s; }
+#connect-open.on::before { content: "● "; color: #3aa36b; }
+
+.name-bar { display: flex; align-items: center; gap: .6rem; margin: .6rem 0; padding: .6rem .8rem; border-radius: 10px; background: var(--deep); border: 1px solid #d4ff3a; font-size: 15px; flex-wrap: wrap; }
+.name-bar input { flex: 1; min-width: 10rem; font-size: 16px; padding: .35rem .5rem; border-radius: 6px; border: 1px solid var(--line); background: #000; color: inherit; }

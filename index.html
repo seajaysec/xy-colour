@@ -10,9 +10,9 @@
 <body>
 <header class="bar">
   <div class="brand">XY Colour</div>
+  <button class="btn" id="connect-open">Connect your XY</button>
   <div class="status" id="status" role="status" aria-live="polite"></div>
   <div class="sinks">
-    <button class="btn" id="connect-open">Connect your XY</button>
     <button class="btn hot" id="send" hidden>Send to XY</button>
     <button class="btn" id="restore" hidden>Restore originals</button>
     <button class="btn hot" id="save-zip">Download zip</button>
@@ -47,6 +47,11 @@
           <button class="btn" id="guess" aria-pressed="false" hidden>Show a guess of the live parts</button>
         </div>
         <div class="caption still" id="still-note" hidden></div>
+      </div>
+      <div class="name-bar" id="name-bar" hidden>
+        <span>New theme from <b id="name-from"></b>. Name it</span>
+        <input id="name-input" maxlength="60" aria-label="Name for your new theme">
+        <button class="btn small hot" id="name-keep">Keep</button>
       </div>
       <div class="tabs" role="tablist" aria-label="Edit">
         <button class="tab on" role="tab" data-tab="colours" aria-selected="true">Colours</button>
@@ -88,6 +93,10 @@
   <div class="row"><button class="btn hot" id="pull">Read from the XY</button>
     <label class="btn"><input type="file" id="open-xy" webkitdirectory multiple hidden>Or choose a copy of its content/display folder</label>
     <button class="btn quiet" id="forget" hidden>Forget this XY</button></div>
+  <div class="pull-status" id="pull-status" role="status" aria-live="polite" hidden>
+    <div id="pull-text"></div>
+    <div class="progress-mini" id="pull-bar" hidden><div id="pull-fill"></div></div>
+  </div>
   <div class="terms">
     <p>For personal use on hardware you physically own. XY Colour does not condone piracy: use only files from a device you own. Your XY's screens are read into this browser, and nothing leaves this computer.</p>
     <p>Provided as is, without warranty of any kind. Changing your XY's files may affect how it works. Only its screen files (content/display/*.svg) are ever written; every screen Send replaces is downloaded as a backup first, and Restore originals puts them back.</p>

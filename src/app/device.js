@@ -4,15 +4,18 @@ export const supported = Mtp.supported;
 const DISPLAY = "content/display";
 const WRITABLE = /^content\/display\/[^/\\]+\.svg$/;
 
-async function session(fn) {
+async function session(fn, stage = () => {}) {
   const device = await Mtp.Device.request();
+  stage("chosen");
   await device.open();
+  stage("open");
   try { return await fn(device); } finally { await device.close(); }
 }
 
-export function pull(onProgress = () => {}) {
+export function pull(onProgress = () => {}, stage = () => {}) {
   return session(async (device) => {
     const list = (await device.list(DISPLAY)).filter((f) => !f.folder);
+    stage("listed", list.length);
     const out = new Map();
     for (const [i, f] of list.entries()) {
       onProgress(i / list.length, f.name);
@@ -20,7 +23,7 @@ export function pull(onProgress = () => {}) {
     }
     onProgress(1, "");
     return out;
-  });
+  }, stage);
 }
 
 export function send(files, { onProgress = () => {}, keep = async () => {}, wrote = async () => {} } = {}) {

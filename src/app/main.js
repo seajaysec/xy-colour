@@ -132,8 +132,24 @@ function editable() {
   for (const [k, v] of Object.entries(S.picks)) if (v === t.id) S.picks[k] = copy.id;
   if (themeFor(S.screen).id !== copy.id) S.picks[S.screen] = copy.id;
   if (t.port) portThemes.delete(t.machine);
+  askName(copy, t.name);
   return copy;
 }
+let naming = null;
+function askName(t, from) {
+  naming = t.id;
+  const bar = $("name-bar"); bar.hidden = false;
+  $("name-from").textContent = from;
+  const input = $("name-input"); input.value = t.name.replace(/\*$/, "") + " (mine)";
+  const done = (keep) => {
+    const mine = S.themes.find((x) => x.id === naming);
+    if (mine && keep && input.value.trim()) mine.name = input.value.trim().slice(0, 60);
+    naming = null; bar.hidden = true; changed();
+  };
+  $("name-keep").onclick = () => done(true);
+  input.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); };
+}
+function focusName() { if (naming && !$("name-bar").hidden) { const i = $("name-input"); i.focus(); i.select(); } }
 function keepPort(t) {
   const kept = { ...cleanTheme(t), id: newId(), user: true, group: "Mine", name: `${titleOf(S.screen)} · Meadow`, from: t.machine };
   S.themes.unshift(kept); portThemes.delete(t.machine);
@@ -419,6 +435,7 @@ function commitInPlace() {
 for (const id of ["palette-editor", "moving", "inspect"]) $(id).addEventListener("focusout", () => setTimeout(() => {
   if (!behind || ["palette-editor", "moving", "inspect"].some((p) => $(p).contains(document.activeElement))) return;
   behind = false; drawPalette(); drawMoving(); drawInspect();
+  if (!$("name-bar").contains(document.activeElement)) focusName();
 }, 0));
 function colourInput(value, apply, title) {
   const i = el("input", { type: "color", value: value.toLowerCase(), title: title ?? value });
@@ -645,7 +662,6 @@ function cardPreview(pic, t) {
   still(pic, name, t);
 }
 function redrawCardPreviews() { for (const pic of cardPics) { lazy.unobserve(pic); lazy.observe(pic); } }
-function borrow(from, k) { borrowInto(from, k, k); }
 function borrowInto(from, k, into) {
   const e = editable(); e.knobs[into] = structuredClone(familiesOf(from)[k]);
   status(`Knob ${into + 1} now uses ${from.name}'s knob ${k + 1} colours.`);
@@ -656,7 +672,6 @@ function cardMenu(card, t) {
   const menu = el("div", { className: "menu" });
   const item = (label, fn) => menu.append(Object.assign(el("button", { textContent: label }), { onclick: (e) => { e.stopPropagation(); menu.remove(); fn(); } }));
   const portable = () => cleanTheme({ ...t, knobs: familiesOf(t), ramp: t.knobs ? t.ramp : { bg: "#000000", mid: null, fg: "#CED1C3" } });
-  for (let k = 0; k < 4; k++) item(`Use its knob ${k + 1} colours here`, () => borrow(t, k));
   item("Save as a file", () => download(new Blob([JSON.stringify({ format: "xy-colour-theme/1", theme: portable() }, null, 1)], { type: "application/json" }), `${slug(t.name)}.xy-theme.json`));
   if (t.user) {
     item("Rename", () => renameCard(card, t));
@@ -765,7 +780,7 @@ function refresh() { drawScreens(); drawStage(); drawLibrary(); drawHeader(); }
 
 function drawHeader() {
   const on = connected();
-  $("connect-open").textContent = on ? "Your XY" : "Connect your XY"; $("send").hidden = !on; $("restore").hidden = !on; $("forget").hidden = !on;
+  $("connect-open").textContent = on ? "Your XY" : "Connect your XY"; $("connect-open").classList.toggle("on", on); $("send").hidden = !on; $("restore").hidden = !on; $("forget").hidden = !on;
   $("save-zip").classList.toggle("hot", !on);
 }
 function openGuide() { if (!$("guide").open) $("guide").showModal(); }
@@ -866,7 +881,8 @@ async function takeKit(kit) {
   refresh(); probeAll();
 }
 async function probeAll() {
-  const todo = [...(S.kit?.byFile.values() ?? [])].filter((m) => m.preview?.wasm && !m.preview.dot && !Kit.probedNow(m));
+  const todo = [...(S.kit?.byFile.values() ?? [])].filter((m) => m.preview?.wasm && !m.preview.dot && !Kit.probedNow(m))
+    .sort((a, b) => S.xy.has(b.id + ".svg") - S.xy.has(a.id + ".svg"));
   let ok = 0; const bad = [];
   for (const [i, m] of todo.entries()) {
     progress(i / todo.length, `Learning which knob moves what: ${m.name} (${i + 1} of ${todo.length})`);
@@ -883,10 +899,39 @@ async function readPicked(fileList, keep = () => true) {
   return out;
 }
 $("open-xy").onchange = async (e) => { $("guide").close(); await takeXY(await readPicked(e.target.files)); e.target.value = ""; };
+function pullSay(text, { tone = "", fill = null } = {}) {
+  $("pull-status").hidden = false; $("pull-status").className = "pull-status " + tone;
+  $("pull-text").textContent = text;
+  $("pull-bar").hidden = fill == null; if (fill != null) $("pull-fill").style.width = Math.round(fill * 100) + "%";
+}
 $("pull").onclick = async () => {
-  if (!device.supported()) { status("Reading the XY needs Chrome or Edge on a Mac."); return; }
-  try { const files = await device.pull((p, n) => status(`Reading ${n} ${Math.round(p * 100)}%`)); $("guide").close(); await takeXY(files); }
-  catch (e) { status(e.message); }
+  if (!device.supported()) { pullSay("Reading the XY needs Chrome or Edge on a computer with USB.", { tone: "bad" }); return; }
+  let last = Date.now(), step = "Choose your OP–XY in the list Chrome shows.", fill = null, chosen = false;
+  const say = (text, f = null) => { step = text; fill = f; last = Date.now(); pullSay(text, { fill: f }); };
+  say(step);
+  const watch = setInterval(() => {
+    if (!chosen) return;
+    const quiet = (Date.now() - last) / 1000;
+    if (quiet > 20) pullSay(`${step} No answer from the XY for ${Math.round(quiet)} s. Unplug it, check its screen says "mtp file transfer", plug it back in and read again.`, { tone: "bad", fill });
+    else if (quiet > 5) pullSay(`${step} Waiting on the XY (it can be slow to answer)…`, { tone: "slow", fill });
+  }, 1000);
+  $("pull").disabled = true;
+  try {
+    const files = await device.pull(
+      (p, n) => say(n ? `Reading ${n}` : "Read.", p),
+      (stage, n) => {
+        if (stage === "chosen") { chosen = true; say("Connected to your OP–XY. Opening it…"); }
+        if (stage === "open") say("Open. Finding its screens…");
+        if (stage === "listed") say(`Found ${n} files. Reading them…`, 0);
+      });
+    clearInterval(watch);
+    pullSay(`Read ${files.size} files from your XY.`, { tone: "good", fill: 1 });
+    await takeXY(files);
+    $("guide").close(); $("pull-status").hidden = true;
+  } catch (e) {
+    clearInterval(watch);
+    pullSay(e.name === "NotFoundError" || /No device selected/i.test(e.message) ? "No XY chosen. Press Read from the XY and pick it in Chrome's list." : e.message, { tone: "bad", fill });
+  } finally { $("pull").disabled = false; }
 };
 
 async function openFiles(files) {
@@ -1072,7 +1117,6 @@ $("restore").onclick = async (e) => {
   const kit = await Kit.loadKit();
   if (kit) { await Kit.withExtras(kit); kit.byFile = new Map(kit.machines.filter((m) => m.artwork).map((m) => [m.id + ".svg", m])); S.kit = kit; }
   S.collapsed = new Set((await store.get("collapsed")) ?? []);
-  if (S.kit) for (const m of S.kit.machines) if (S.xy.has(m.id + ".svg")) await Kit.probed(m).catch(() => {});
   const shown = (id) => { const th = allThemes().find((x) => x.id === currentId(id)); return th && (!th.needsField || hasFieldEngines()); };
   if (!shown(S.global)) S.global = "palette-tide";
   for (const [k, v] of Object.entries(S.picks)) if (!shown(v)) delete S.picks[k];
