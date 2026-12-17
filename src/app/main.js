@@ -167,14 +167,14 @@ function editable() {
   let t = themeFor(S.screen);
   const others = listed().filter((n) => n !== S.screen && themeFor(n).id === t.id).length;
   if (t.user && !t.port && !others) return t;
-  const copy = { id: newId(), user: true, group: "Mine", name: t.port ? `${titleOf(S.screen)} · Meadow` : t.name + "*",
+  const copy = { id: newId(), user: true, group: "Mine", name: t.port ? `${titleOf(S.screen)} · Meadow` : t.user ? t.name : t.name + "*",
                  ramp: t.knobs ? structuredClone(t.ramp) : { bg: "#000000", mid: null, fg: "#CED1C3" },
                  knobs: structuredClone(familiesOf(t)), overrides: structuredClone(t.overrides ?? {}), ...(t.swatches ? { swatches: { ...t.swatches } } : {}) };
   S.themes.unshift(copy);
   S.picks[S.screen] = copy.id;
   if (t.port) portThemes.delete(t.machine);
   if (others) copy.spreadFrom = t.id;
-  askName(copy, t.name);
+  if (!t.user) askName(copy, t.name);
   return copy;
 }
 function drawSpread() {
