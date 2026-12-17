@@ -179,24 +179,21 @@ function editable() {
 }
 function drawSpread() {
   const t = S.screen && themeFor(S.screen), from = t?.spreadFrom && themeById(t.spreadFrom);
-  const others = from && from.id === t.spreadFrom && listed().some((n) => n !== S.screen && themeFor(n).id === from.id);
+  const others = from && listed().some((n) => n !== S.screen && themeFor(n).id !== t.id);
   if (!others) { $("spread-bar").hidden = true; return; }
   offerSpread(from, t);
 }
 function offerSpread(from, to) {
   const bar = $("spread-bar"); bar.hidden = false;
   $("spread-text").textContent = `This change is on ${titleOf(S.screen)} only.`;
-  $("spread-go").textContent = `Use on every screen with ${from.name}`;
+  $("spread-go").textContent = "Use on every screen";
   $("spread-go").onclick = () => spread(from.id, to.id);
 }
 function spread(fromId, toId) {
-  let n = 0;
-  if (S.global === fromId) { S.global = toId; n++; }
-  for (const [k, v] of Object.entries(S.picks)) if (v === fromId) { S.picks[k] = toId; n++; }
-  if (S.global === toId && S.picks[S.screen] === toId) delete S.picks[S.screen];
+  S.global = toId; S.picks = {};
   const to = themeById(toId); delete to.spreadFrom;
   $("spread-bar").hidden = true;
-  status(`${to.name} on every screen that had ${themeById(fromId)?.name ?? "it"}.`);
+  status(`${to.name} on every screen.`);
   changed();
 }
 let naming = null;
@@ -699,6 +696,8 @@ function usedStops(name, t, fams) {
 function drawInspect() {
   const host = $("inspect"), t = themeFor(S.screen);
   host.replaceChildren();
+  const pm = machineOf(S.screen), pal = pm?.preview?.graphics?.palette;
+  if (pal?.length && t.base !== "stock") host.append(paintsRow(pm, pal, t));
   if (S.selected == null) { host.append(el("div", { className: "big dim", textContent: "No part chosen" })); return; }
   const src = srcOf(S.screen), part = elements(src)[S.selected];
   if (!part) return;
@@ -778,6 +777,23 @@ function drawInspect() {
   host.append(el("div", { className: "row" }, el("span", { className: "label", textContent: "See-through" }), op, o.opacity != null ? reset(() => set({ opacity: null })) : null));
   if (o.opacity != null) note("Not yet confirmed to draw on the XY.", "caption warn");
   if (Object.keys(o).length > 1) host.append(el("div", { className: "row" }, reset(() => set({ fill: null, stroke: null, strokeWidth: null, opacity: null }), "Reset this part")));
+}
+
+function paintsRow(m, pal, t) {
+  const shown = new DOMParser().parseFromString(render(S.screen, t), "image/svg+xml");
+  const row = el("div", { className: "paints" }, el("div", { className: "label", textContent: "Paints its code draws with" }));
+  const wells = el("div", { className: "wells" });
+  for (const id of pal) {
+    const node = shown.getElementById(id), c = node?.getAttribute("fill") ?? node?.getAttribute("stroke");
+    if (!c?.startsWith("#")) continue;
+    const full = c.length === 4 ? "#" + [...c.slice(1)].map((x) => x + x).join("") : c;
+    wells.append(colourInput(full, (v) => {
+      const e = editable(); e.overrides ??= {}; e.overrides[S.screen] ??= {};
+      e.overrides[S.screen]["#" + id] = cleanOverride({ ...(e.overrides[S.screen]["#" + id] ?? {}), fill: v, stroke: v });
+    }, `${id.replace(/^.*_palette_/, "paint ")}`));
+  }
+  row.append(wells);
+  return row;
 }
 
 function roleOf(tag, attrName, shownColour, knob, t) {
