@@ -229,8 +229,16 @@ export function cleanTheme(t) {
       swatches[k] = c.toUpperCase();
     }
   }
+  const screens = {};
+  for (const [screen, s] of Object.entries(t.screens ?? {})) {
+    if (BAD.has(screen) || !SCREEN.test(screen) || !s || typeof s !== "object") throw new Error("bad screen colours");
+    const one = {};
+    if (s.knobs != null) one.knobs = cleanTheme({ knobs: s.knobs }).knobs;
+    if ("ramp" in s) one.ramp = s.ramp == null ? null : cleanTheme({ knobs: t.knobs, ramp: s.ramp }).ramp;
+    if (Object.keys(one).length) screens[screen] = one;
+  }
   return { name: String(t.name ?? "theme").slice(0, 60), ramp, knobs: t.knobs.map((f) => f.map((c) => c.toUpperCase())), overrides,
-           ...(swatches ? { swatches } : {}) };
+           ...(swatches ? { swatches } : {}), ...(Object.keys(screens).length ? { screens } : {}) };
 }
 export function cleanTags(tags) {
   const out = {};

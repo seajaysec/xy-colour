@@ -151,7 +151,11 @@ function loadFieldMotion() {
 const portThemes = new Map();
 const allThemes = () => [...portThemes.values(), ...S.themes, ...PRESETS];
 const themeById = (id) => allThemes().find((t) => t.id === currentId(id)) ?? PRESETS[0];
-const themeFor = (name) => themeById(S.picks[name] ?? S.global);
+function themeFor(name) {
+  const base = themeById(S.global), here = base.screens?.[name];
+  if (!here) return base;
+  return { ...base, knobs: here.knobs ?? base.knobs, ...("ramp" in here ? { ramp: here.ramp } : {}) };
+}
 const MEADOW_FAMILIES = () => [["#0D1B25", "#2A4160", "#3A5E85", "#4B7CA7", "#CFE0F2"], ["#2B241F", "#5A4127", "#8C673E", "#AF8B5B", "#F0DFC4"], ["#1D242A", "#363C41", "#8A8E82", "#CED1C3", "#F4F5EE"], ["#321B28", "#9D160F", "#E72A19", "#FF5A3A", "#FFD6C8"]];
 function familiesOf(t) {
   if (t.knobs) return t.knobs;
@@ -164,37 +168,53 @@ function familiesOf(t) {
 const newId = (() => { let n = 0; return () => "mine-" + Date.now().toString(36) + (n++).toString(36); })();
 
 function editable() {
-  let t = themeFor(S.screen);
-  const others = listed().filter((n) => n !== S.screen && themeFor(n).id === t.id).length;
-  if (t.user && !t.port && !others) return t;
-  const copy = { id: newId(), user: true, group: "Mine", name: t.port ? `${titleOf(S.screen)} · Meadow` : t.user ? t.name : t.name + "*",
+  const t = themeById(S.global);
+  if (t.user && !t.port) return t;
+  const copy = { id: newId(), user: true, group: "Mine", name: t.port ? `${titleOf(S.screen)} · Meadow` : t.name + "*",
                  ramp: t.knobs ? structuredClone(t.ramp) : { bg: "#000000", mid: null, fg: "#CED1C3" },
-                 knobs: structuredClone(familiesOf(t)), overrides: structuredClone(t.overrides ?? {}), ...(t.swatches ? { swatches: { ...t.swatches } } : {}) };
+                 knobs: structuredClone(familiesOf(t)), overrides: structuredClone(t.overrides ?? {}),
+                 ...(t.swatches ? { swatches: { ...t.swatches } } : {}), ...(t.screens ? { screens: structuredClone(t.screens) } : {}) };
   S.themes.unshift(copy);
-  S.picks[S.screen] = copy.id;
+  S.global = copy.id; S.picks = {};
   if (t.port) portThemes.delete(t.machine);
-  if (others) copy.spreadFrom = t.id;
-  if (!t.user) askName(copy, t.name);
+  askName(copy, t.name);
   return copy;
 }
+function editHere() {
+  const e = editable(); e.screens ??= {};
+  return (e.screens[S.screen] ??= { knobs: structuredClone(familiesOf(e)), ramp: structuredClone(e.ramp ?? null) });
+}
+function offerSwap(was, now) {
+  was = was.toUpperCase(); now = now.toUpperCase();
+  const e = themeById(S.global);
+  const where = (o) => [...(o.knobs ?? []).flat(), ...(o.ramp ? [o.ramp.bg, o.ramp.mid, o.ramp.fg] : [])].filter((c) => c?.toUpperCase() === was).length;
+  const n = where(e) + Object.values(e.screens ?? {}).reduce((s, h) => s + where(h), 0);
+  const bar = $("swap-bar");
+  if (was === now || !n) { bar.hidden = true; return; }
+  bar.hidden = false;
+  $("swap-text").replaceChildren(el("span", { className: "chipc", style: `background:${was}` }), ` ${was} is in ${n} more place${n > 1 ? "s" : ""}. `);
+  $("swap-go").textContent = `Change those to ${now} too`;
+  $("swap-go").onclick = () => {
+    const ed = editable();
+    const swap = (o) => { if (o.knobs) o.knobs = o.knobs.map((f) => f.map((c) => (c.toUpperCase() === was ? now : c))); if (o.ramp) for (const r of ["bg", "mid", "fg"]) if (o.ramp[r]?.toUpperCase() === was) o.ramp[r] = now; };
+    swap(ed); for (const h of Object.values(ed.screens ?? {})) swap(h);
+    bar.hidden = true; status(`${was} is now ${now} everywhere in ${ed.name}.`); changed();
+  };
+}
+
 function drawSpread() {
-  const t = S.screen && themeFor(S.screen), from = t?.spreadFrom && themeById(t.spreadFrom);
-  const others = from && listed().some((n) => n !== S.screen && themeFor(n).id !== t.id);
-  if (!others) { $("spread-bar").hidden = true; return; }
-  offerSpread(from, t);
-}
-function offerSpread(from, to) {
-  const bar = $("spread-bar"); bar.hidden = false;
-  $("spread-text").textContent = `This change is on ${titleOf(S.screen)} only.`;
+  const base = S.screen && themeById(S.global), here = base?.screens?.[S.screen];
+  if (!here) { $("spread-bar").hidden = true; return; }
+  $("spread-bar").hidden = false;
+  $("spread-text").textContent = `${titleOf(S.screen)} has its own colours.`;
   $("spread-go").textContent = "Use on every screen";
-  $("spread-go").onclick = () => spread(from.id, to.id);
-}
-function spread(fromId, toId) {
-  S.global = toId; S.picks = {};
-  const to = themeById(toId); delete to.spreadFrom;
-  $("spread-bar").hidden = true;
-  status(`${to.name} on every screen.`);
-  changed();
+  $("spread-go").onclick = () => {
+    const e = editable(), h = e.screens[S.screen];
+    if (h.knobs) e.knobs = h.knobs; if ("ramp" in h) e.ramp = h.ramp;
+    delete e.screens[S.screen];
+    status(`${e.name}: these colours on every screen.`); changed();
+  };
+  $("spread-back").onclick = () => { const e = editable(); delete e.screens[S.screen]; status(`${titleOf(S.screen)} back to the pack's colours.`); changed(); };
 }
 let naming = null;
 function askName(t, from) {
@@ -215,22 +235,12 @@ function keepPort(t) {
   S.themes.unshift(kept); portThemes.delete(t.machine);
   return kept.id;
 }
-function applyTheme(id, only = null) {
+function applyTheme(id) {
   const t = themeById(id);
   if (t.port) id = keepPort(t);
-  const name = themeById(id).name;
-  const scope = only ?? (S.chosen.size ? "selected" : "all");
-  if (scope === "all") {
-    const before = { global: S.global, picks: { ...S.picks } };
-    S.global = id; S.picks = {};
-    offerUndo(`${name} on every screen.`, () => { S.global = before.global; S.picks = before.picks; changed(); });
-  }
-  else if (scope === "this") { S.picks[S.screen] = id; status(`${name} on ${titleOf(S.screen)} only.`); }
-  else {
-    if (!S.chosen.size) { status("Tick screens in the list on the left first."); return; }
-    for (const n of S.chosen) S.picks[n] = id;
-    status(`${name} on ${S.chosen.size} selected screens.`);
-  }
+  const before = { global: S.global };
+  S.global = id; S.picks = {};
+  offerUndo(`${themeById(id).name} on every screen.`);
   changed();
 }
 const changed = () => { save(); refresh(); };
@@ -614,12 +624,13 @@ function drawPalette() {
     if (!used[k].size) row.title = "Nothing on this screen uses knob " + (k + 1) + "'s colours";
     row.style.setProperty("--k", colours[k]);
     fam.forEach((c, i) => {
-      const input = colourInput(c, (v) => { const e = editable(); e.knobs[k][i] = v; },
+      const input = colourInput(c, (v) => { editHere().knobs[k][i] = v; },
         (i === 2 ? `knob ${k + 1}'s own colour` : `knob ${k + 1}, ${["darkest", "dark", "", "light", "lightest"][i]}`) + (used[k].has(i) ? "" : " · not on this screen"));
       if (!used[k].has(i)) input.classList.add("unused");
+      input.addEventListener("change", () => offerSwap(c, input.value.toUpperCase()));
       row.append(input);
     });
-    const one = colourInput(fams[k][2], (v) => { const e = editable(); e.knobs[k] = shadesOf(v); }, `knob ${k + 1}: all five shades from one colour`);
+    const one = colourInput(fams[k][2], (v) => { editHere().knobs[k] = shadesOf(v); }, `knob ${k + 1}: all five shades from one colour`);
     row.append(el("label", { className: "one", title: `Make all of knob ${k + 1}'s shades from one colour` }, el("span", { textContent: "from one" }), one));
     row.addEventListener("pointerenter", () => pulse(k)); row.addEventListener("pointerleave", () => pulse(null));
     row.ondragover = (e) => { if (e.dataTransfer.types.includes("text/x-xy-knob")) { e.preventDefault(); row.classList.add("drop"); } };
@@ -632,13 +643,13 @@ function drawPalette() {
   const ramp = el("div", { className: "row" }, el("span", { className: "label", textContent: "Screen" }));
   if (!r) {
     ramp.append(el("span", { className: "caption", textContent: "greys kept" }),
-      Object.assign(el("button", { className: "btn small", textContent: "Tint them" }), { onclick: () => { const e = editable(); e.ramp = { bg: "#000000", mid: null, fg: "#CDCDCD" }; changed(); } }));
+      Object.assign(el("button", { className: "btn small", textContent: "Tint them" }), { onclick: () => { editHere().ramp = { bg: "#000000", mid: null, fg: "#CDCDCD" }; changed(); } }));
   } else {
     for (const [k, label] of [["bg", "back"], ["mid", "middle"], ["fg", "text"]]) {
-      if (k === "mid" && !r.mid) { ramp.append(Object.assign(el("button", { className: "btn small", textContent: "+ middle" }), { onclick: () => { const e = editable(); e.ramp.mid = neutral(e, 0x66); changed(); } })); continue; }
-      ramp.append(colourInput(r[k], (v) => { const e = editable(); e.ramp[k] = v; }, label));
+      if (k === "mid" && !r.mid) { ramp.append(Object.assign(el("button", { className: "btn small", textContent: "+ middle" }), { onclick: () => { const h = editHere(); h.ramp ??= { bg: "#000000", mid: null, fg: "#CED1C3" }; h.ramp.mid = neutral({ ...editable(), ramp: h.ramp }, 0x66); changed(); } })); continue; }
+      ramp.append(colourInput(r[k], (v) => { const h = editHere(); h.ramp ??= { bg: "#000000", mid: null, fg: "#CED1C3" }; h.ramp[k] = v; }, label));
     }
-    ramp.append(Object.assign(el("button", { className: "btn small quiet", textContent: "Keep greys" }), { onclick: () => { const e = editable(); e.ramp = null; changed(); } }));
+    ramp.append(Object.assign(el("button", { className: "btn small quiet", textContent: "Keep greys" }), { onclick: () => { editHere().ramp = null; changed(); } }));
   }
   host.append(ramp);
   if (r && lightness(r.bg) >= 0.5) host.append(el("div", { className: "caption", textContent: "Light screen: screens the XY fills black itself stay black on the device." }));
@@ -679,17 +690,27 @@ for (const b of document.querySelectorAll(".tab")) {
   };
 }
 
+const usedCache = new Map();
 function usedStops(name, t, fams) {
+  const key = name + "\u0000" + JSON.stringify(t);
+  if (usedCache.has(key)) return usedCache.get(key);
   const used = [0, 1, 2, 3].map(() => new Set());
-  const text = render(name, t);
-  const labs = fams.map((f) => f.map(oklab));
-  const seen = new Set([...text.matchAll(/(?:fill|stroke|stop-color)="(#[0-9A-Fa-f]{6})"/g)].map((m) => m[1].toUpperCase()));
-  for (const c of seen) {
-    const u = oklab(c);
-    let best = null, d = Infinity;
-    labs.forEach((f, k) => f.forEach((s, i) => { const e = Math.hypot(u[0] - s[0], u[1] - s[1], u[2] - s[2]); if (e < d) { d = e; best = [k, i]; } }));
-    if (best && d < 0.09) used[best[0]].add(best[1]);
+  if (t.knobs) {
+    const base = render(name, t);
+    for (let k = 0; k < 4; k++) for (let i = 0; i < 5; i++) {
+      const probe = { ...t, knobs: t.knobs.map((f, kk) => f.map((c, ii) => (kk === k && ii === i ? (c.toUpperCase() === "#FF00FE" ? "#00FF01" : "#FF00FE") : c))) };
+      if (render(name, probe) !== base) used[k].add(i);
+    }
+  } else {
+    const text = render(name, t), labs = fams.map((f) => f.map(oklab));
+    for (const c of new Set([...text.matchAll(/(?:fill|stroke|stop-color)="(#[0-9A-Fa-f]{6})"/g)].map((m) => m[1].toUpperCase()))) {
+      const u = oklab(c); let best = null, d = Infinity;
+      labs.forEach((f, k) => f.forEach((s, i) => { const e = Math.hypot(u[0] - s[0], u[1] - s[1], u[2] - s[2]); if (e < d) { d = e; best = [k, i]; } }));
+      if (best && d < 0.09) used[best[0]].add(best[1]);
+    }
   }
+  if (usedCache.size > 200) usedCache.clear();
+  usedCache.set(key, used);
   return used;
 }
 
@@ -785,8 +806,7 @@ function drawInspect() {
       const role = roleOf(own, a, full, k, t);
       if (role) host.append(el("div", { className: "row everywhere" },
         Object.assign(el("button", { className: "btn small hot", textContent: `Use for ${role.label} on every screen` }),
-          { onclick: () => { const e = editable(); role.apply(e, o[a]); set({ [a]: null }, false);
-            if (!$("spread-bar").hidden) $("spread-go").click(); else changed();
+          { onclick: () => { const e = editable(); role.apply(e, o[a]); set({ [a]: null }, false); changed();
             status(`${e.name}: ${role.label} is now ${o[a]} on every screen.`); } })));
     }
   }
@@ -850,7 +870,6 @@ function drawLibrary() {
     host.append(sec);
   }
   host.scrollTop = top;
-  countChosen();
 }
 function themeCard(t, on) {
   const pic = el("div", { className: "pic" });
@@ -881,7 +900,7 @@ function cardPreview(pic, t) {
 }
 function redrawCardPreviews() { for (const pic of cardPics) { lazy.unobserve(pic); lazy.observe(pic); } }
 function borrowInto(from, k, into) {
-  const e = editable(); e.knobs[into] = structuredClone(familiesOf(from)[k]);
+  const e = editable(); editHere().knobs[into] = structuredClone(familiesOf(from)[k]);
   status(`Knob ${into + 1} now uses ${from.name}'s knob ${k + 1} colours.`);
   changed();
 }
@@ -890,7 +909,6 @@ function cardMenu(card, t) {
   const menu = el("div", { className: "menu" });
   const item = (label, fn) => menu.append(Object.assign(el("button", { textContent: label }), { onclick: (e) => { e.stopPropagation(); menu.remove(); fn(); } }));
   const portable = () => cleanTheme({ ...t, knobs: familiesOf(t), ramp: t.knobs ? t.ramp : { bg: "#000000", mid: null, fg: "#CED1C3" } });
-  if (S.screen) item("Only this screen", () => applyTheme(t.id, "this"));
   item("Save as a file", () => download(new Blob([JSON.stringify({ format: "xy-colour-theme/1", theme: portable() }, null, 1)], { type: "application/json" }), `${slug(t.name)}.xy-theme.json`));
   if (t.user) {
     item("Rename", () => renameCard(card, t));
@@ -957,16 +975,13 @@ function drawScreens() {
     if (!list.length) { host.append(el("div", { className: "stub", textContent: S.kit || g.key.startsWith("xy-") || g.key === "field" ? "None." : "Getting open-xy's machines…" })); continue; }
     for (const name of list) {
       const pic = el("div", { className: "pic" });
-      const box = el("input", { type: "checkbox", checked: S.chosen.has(name), title: "Select, for Apply to: Selected" });
-      box.onclick = (e) => { e.stopPropagation(); box.checked ? S.chosen.add(name) : S.chosen.delete(name); chosenChanged(); };
       const theme = themeFor(name);
       const star = connected() && kindOf(name) === "machine" && S.xy.has(name);
       const open = el("button", { className: "open" }, pic, el("span", { className: "name" },
         el("span", { textContent: (star ? "★ " : "") + titleOf(name) }),
-        el("small", { textContent: theme.name + (S.picks[name] ? " · this screen" : "") })));
-      const row = el("div", { className: "row-screen" + (name === S.screen ? " on" : "") }, box, open);
-      open.onclick = (e) => {
-        if (e.shiftKey || e.metaKey) { box.checked = !box.checked; box.onclick(e); return; }
+        el("small", { textContent: themeById(S.global).screens?.[name] ? "own colours" : "" })));
+      const row = el("div", { className: "row-screen" + (name === S.screen ? " on" : "") }, open);
+      open.onclick = () => {
         S.screen = name; S.selected = null; store.put("screen", name); refresh();
         if (phone.matches) showPane("screen");
       };
@@ -977,26 +992,12 @@ function drawScreens() {
     }
   }
   host.scrollTop = top;
-  countChosen();
-}
-function chosenChanged() {
-  $("apply-note").textContent = S.chosen.size
-    ? `Click a theme to put it on the ${S.chosen.size} screen${S.chosen.size > 1 ? "s" : ""} you ticked.`
-    : "Click a theme to put it on every screen.";
-  countChosen();
-}
-function countChosen() {
-  $("selected-count").textContent = S.chosen.size ? `${S.chosen.size} selected` : "";
 }
 $("screen-search").oninput = (e) => { S.search = e.target.value; drawScreens(); };
 for (const b of document.querySelectorAll("[data-show]")) b.onclick = () => {
   S.show = b.dataset.show;
   for (const x of document.querySelectorAll("[data-show]")) { x.classList.toggle("on", x === b); x.setAttribute("aria-selected", String(x === b)); }
   drawScreens();
-};
-$("select-all").onchange = (e) => {
-  for (const g of screens()) if (!S.collapsed.has(g.key)) for (const n of g.names) if (wantScreen(n)) e.target.checked ? S.chosen.add(n) : S.chosen.delete(n);
-  chosenChanged(); drawScreens();
 };
 
 function refresh() { drawScreens(); drawStage(); drawLibrary(); drawHeader(); }
@@ -1334,7 +1335,7 @@ $("restore").onclick = async (e) => {
 (async () => {
   S.themes = ((await store.get("themes")) ?? []).flatMap((t) => { try { return [{ ...cleanTheme(t), id: t.id, user: true, group: "Mine", ...(t.from ? { from: t.from } : {}), ...(typeof t.spreadFrom === "string" ? { spreadFrom: t.spreadFrom } : {}) }]; } catch { return []; } });
   S.global = currentId((await store.get("global")) ?? "palette-tide");
-  S.picks = Object.fromEntries(Object.entries((await store.get("picks")) ?? {}).map(([k, v]) => [k, currentId(v)]));
+  S.picks = {};
   S.tags = cleanTags((await store.get("tags")) ?? {}).tags;
   S.screen = (await store.get("screen")) ?? null;
   for (const [n, t] of Object.entries((await store.get("xy")) ?? {})) S.xy.set(n, t);
