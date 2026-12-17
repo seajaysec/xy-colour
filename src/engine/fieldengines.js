@@ -40,7 +40,7 @@ export function fieldEngineRole(c, fc = fieldColours()) {
   const k = fieldFamilyOf(c, fc);
   if (k === "accent" || k === "neutral") return k;
   const { lo, hi, id } = placesFor(fc)[k], L = lightness(c);
-  const p = L <= id ? (id > lo ? 0.5 * Math.max(0, L - lo) / (id - lo) : 0.5) : 0.5 + (hi > id ? 0.25 * Math.min(1, (L - id) / (hi - id)) : 0);
+  const p = L <= id ? (id > lo ? 0.5 * Math.max(0, L - lo) / (id - lo) : 0.5) : 0.5 + (hi > id ? 0.5 * Math.min(1, (L - id) / (hi - id)) : 0);
   return { knob: k, p };
 }
 
@@ -86,8 +86,9 @@ export function recolourFieldEngine(name, text, theme, ctx = {}) {
   return out;
 }
 
-export function fieldEngineOwnership(els, text, fc = fieldColours()) {
+export function fieldEngineOwnership(els, text, fc = fieldColours(), codeDrawn = null) {
   return els.map((el) => {
+    if (codeDrawn?.has(el.id)) return { index: el.index, id: el.id, tag: el.tag, parent: el.parent, kind: "fieldengine", knob: null, accent: false, locked: true };
     const tag = text.slice(el.start, el.openEnd);
     let knob = null, accent = false;
     for (const a of ["fill", "stroke"]) {

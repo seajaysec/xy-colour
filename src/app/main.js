@@ -151,6 +151,10 @@ function loadFieldMotion() {
 const portThemes = new Map();
 const allThemes = () => [...portThemes.values(), ...S.themes, ...PRESETS];
 const themeById = (id) => allThemes().find((t) => t.id === currentId(id)) ?? PRESETS[0];
+function codeDrawnOf(name) {
+  const g = kindOf(name) === "meadow" && fieldMachine(name)?.preview?.graphics;
+  return g?.rgba ? new Set(g.nodes) : null;
+}
 function themeFor(name) {
   const base = themeById(S.global), here = base.screens?.[name];
   if (!here) return base;
@@ -182,8 +186,9 @@ function editable() {
 }
 function editHere() {
   const e = editable(); e.screens ??= {};
-  return (e.screens[S.screen] ??= { knobs: structuredClone(familiesOf(e)), ramp: structuredClone(e.ramp ?? null) });
+  return (e.screens[S.screen] ??= { knobs: structuredClone(familiesOf(e)) });
 }
+const rampHere = () => { const h = editHere(), base = editable(); if (!("ramp" in h)) h.ramp = structuredClone(base.ramp ?? { bg: "#000000", mid: null, fg: "#CED1C3" }); h.ramp ??= { bg: "#000000", mid: null, fg: "#CED1C3" }; return h.ramp; };
 function offerSwap(was, now) {
   was = was.toUpperCase(); now = now.toUpperCase();
   const e = themeById(S.global);
@@ -357,7 +362,7 @@ function ownershipFor(name, theme = themeFor(name)) {
   let own;
   if (kindOf(name) === "meadow") {
     const coloured = withFieldColours(name, src);
-    own = fieldEngineOwnership(elements(coloured), coloured, fieldFamiliesNow());
+    own = fieldEngineOwnership(elements(coloured), coloured, fieldFamiliesNow(), codeDrawnOf(name));
   }
   else if (kindOf(name) === "machine") own = machineOwnership(src, machineOf(name), Kit.probedNow(machineOf(name)));
   else own = stockOwnership(name, src, theme.base === "field" ? undefined : OWN_ALL).map((e) => ({ ...e, knob: e.fill ?? e.stroke, kind: "stock" }));
@@ -646,8 +651,8 @@ function drawPalette() {
       Object.assign(el("button", { className: "btn small", textContent: "Tint them" }), { onclick: () => { editHere().ramp = { bg: "#000000", mid: null, fg: "#CDCDCD" }; changed(); } }));
   } else {
     for (const [k, label] of [["bg", "back"], ["mid", "middle"], ["fg", "text"]]) {
-      if (k === "mid" && !r.mid) { ramp.append(Object.assign(el("button", { className: "btn small", textContent: "+ middle" }), { onclick: () => { const h = editHere(); h.ramp ??= { bg: "#000000", mid: null, fg: "#CED1C3" }; h.ramp.mid = neutral({ ...editable(), ramp: h.ramp }, 0x66); changed(); } })); continue; }
-      ramp.append(colourInput(r[k], (v) => { const h = editHere(); h.ramp ??= { bg: "#000000", mid: null, fg: "#CED1C3" }; h.ramp[k] = v; }, label));
+      if (k === "mid" && !r.mid) { ramp.append(Object.assign(el("button", { className: "btn small", textContent: "+ middle" }), { onclick: () => { const r = rampHere(); r.mid = neutral({ ...editable(), ramp: r }, 0x66); changed(); } })); continue; }
+      ramp.append(colourInput(r[k], (v) => { rampHere()[k] = v; }, label));
     }
     ramp.append(Object.assign(el("button", { className: "btn small quiet", textContent: "Keep greys" }), { onclick: () => { editHere().ramp = null; changed(); } }));
   }
@@ -695,11 +700,13 @@ function usedStops(name, t, fams) {
   const key = name + "\u0000" + JSON.stringify(t);
   if (usedCache.has(key)) return usedCache.get(key);
   const used = [0, 1, 2, 3].map(() => new Set());
+  const fixed = codeDrawnOf(name);
+  const shown = (svg) => (fixed ? svg.replace(/<[a-z]+\b[^>]*\sid="([^"]+)"[^>]*>/g, (m, id) => (fixed.has(id) ? "" : m)) : svg);
   if (t.knobs) {
-    const base = render(name, t);
+    const base = shown(render(name, t));
     for (let k = 0; k < 4; k++) for (let i = 0; i < 5; i++) {
       const probe = { ...t, knobs: t.knobs.map((f, kk) => f.map((c, ii) => (kk === k && ii === i ? (c.toUpperCase() === "#FF00FE" ? "#00FF01" : "#FF00FE") : c))) };
-      if (render(name, probe) !== base) used[k].add(i);
+      if (shown(render(name, probe)) !== base) used[k].add(i);
     }
   } else {
     const text = render(name, t), labs = fams.map((f) => f.map(oklab));
@@ -732,7 +739,7 @@ function drawInspect() {
   if (info.tagged) note("You set this part's knob.");
   if (info.shift) note("Moved with Shift held.");
   if (info.joined) note("Grouped with this knob's moving parts.");
-  if (info.locked) note("Coloured by the machine itself: can't be changed.", "caption warn");
+  if (info.locked) { note(kindOf(S.screen) === "meadow" ? "Coloured by the engine's own code on the XY: no theme reaches it." : "Coloured by the machine itself: can't be changed.", "caption warn"); return; }
   if (info.accent) note("A Field accent, not a knob colour.");
   if (info.kind === "palette") {
     note(info.shared ? `Shared paint: parts of different knobs use it (${info.users.length} in all).`
@@ -841,13 +848,13 @@ function roleOf(tag, attrName, shownColour, knob, t) {
   const orig = (attr(tag, attrName) ?? "#000000").toUpperCase(), lvl = isGreyish(orig) ? hex(orig)[0] : null;
   const ramp = (e) => (e.ramp ??= { bg: "#000000", mid: null, fg: "#CED1C3" });
   const full = /\swidth="4[78]\d/.test(tag) && /\sheight="2[12]\d/.test(tag);
-  if (full || lvl === 0) return { label: "the background", apply: (e, c) => { ramp(e).bg = c; } };
+  if (full || lvl === 0) return { label: "the background", apply: (e, c) => { ramp(e).bg = c; for (const h of Object.values(e.screens ?? {})) if (h.ramp) h.ramp.bg = c; } };
   if (knob != null) {
     const fam = familiesOf(t)[knob], i = fam.findIndex((x) => x.toUpperCase() === shownColour.toUpperCase());
-    if (i >= 0) return { label: `knob ${knob + 1}'s ${["darkest", "dark", "own", "light", "lightest"][i]} shade`, apply: (e, c) => { e.knobs[knob][i] = c; } };
+    if (i >= 0) return { label: `knob ${knob + 1}'s ${["darkest", "dark", "own", "light", "lightest"][i]} shade`, apply: (e, c) => { e.knobs[knob][i] = c; for (const h of Object.values(e.screens ?? {})) if (h.knobs) h.knobs[knob][i] = c; } };
   }
-  if (lvl != null && lvl >= 0xcd) return { label: "the text and light greys", apply: (e, c) => { ramp(e).fg = c; } };
-  if (lvl != null) return { label: "the middle greys", apply: (e, c) => { ramp(e).mid = c; } };
+  if (lvl != null && lvl >= 0xcd) return { label: "the text and light greys", apply: (e, c) => { ramp(e).fg = c; for (const h of Object.values(e.screens ?? {})) if (h.ramp) h.ramp.fg = c; } };
+  if (lvl != null) return { label: "the middle greys", apply: (e, c) => { ramp(e).mid = c; for (const h of Object.values(e.screens ?? {})) if (h.ramp) h.ramp.mid = c; } };
   return null;
 }
 
