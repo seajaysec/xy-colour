@@ -732,9 +732,28 @@ function drawInspect() {
   }
   host.append(tagRow);
   if (t.base === "stock") return;
-  const paint = info.kind === "node" && info.group?.length ? info.group[0] : null;
-  const target = paint ? "#" + paint : key;
+  let paint = info.kind === "node" && info.group?.length ? info.group[0] : null;
+  const m = machineOf(S.screen), palIds = m?.preview?.graphics?.palette ?? [];
+  if (!paint && palIds.length && info.kind === "node") {
+    const now = stageEls[S.selected] && getComputedStyle(stageEls[S.selected]).fill;
+    const rgb = now?.match(/\d+/g)?.slice(0, 3).map(Number);
+    if (rgb) {
+      const want = "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase();
+      const doc = new DOMParser().parseFromString(render(S.screen, t), "image/svg+xml");
+      paint = palIds.find((id) => (doc.getElementById(id)?.getAttribute("fill") ?? "").toUpperCase() === want) ?? null;
+    }
+  }
+  const srcEls = elements(src), tagOf = (e) => src.slice(e.start, e.openEnd);
+  const look = (e) => `${e.tag}|${attr(tagOf(e), "fill") ?? ""}|${attr(tagOf(e), "stroke") ?? ""}`;
+  const mine = look(part), myKnob = k;
+  const alike = paint ? [] : srcEls.filter((e) => e.index !== part.index && look(e) === mine && e.tag !== "g" && e.tag !== "svg" &&
+    ((stageOwn[e.index]?.kind === "stock" ? ownerOf(stageOwn, e.index) : stageOwn[e.index]?.knob ?? null) === myKnob) && !stageOwn[e.index]?.locked);
+  const targets = paint ? ["#" + paint] : [key, ...(S.onlyThis ? [] : alike.map(keyOf))];
+  const target = targets[0];
   const o = t.overrides?.[S.screen]?.[target] ?? {};
+  if (alike.length) host.append(el("label", { className: "row caption" },
+    Object.assign(el("input", { type: "checkbox", checked: !!S.onlyThis }), { onchange: (ev) => { S.onlyThis = ev.target.checked; drawInspect(); } }),
+    ` Only this part (${alike.length} more like it change with it otherwise)`));
   const shown = new DOMParser().parseFromString(render(S.screen, t), "image/svg+xml");
   const node = paint ? shown.getElementById(paint) : [shown.documentElement, ...shown.documentElement.querySelectorAll("*")][S.selected];
   if (paint) {
@@ -744,10 +763,12 @@ function drawInspect() {
   const firstPaint = (a) => { for (const n of [node, ...(node?.querySelectorAll("*") ?? [])]) { const c = n?.getAttribute?.(a); if (c?.startsWith("#")) return c; } return null; };
   const set = (patch, commit = true) => {
     const e = editable(); e.overrides ??= {}; e.overrides[S.screen] ??= {};
-    const merged = { ...(e.overrides[S.screen][target] ?? {}), ...patch };
-    for (const p of Object.keys(merged)) if (merged[p] == null) delete merged[p];
-    let next; try { next = cleanOverride(merged); } catch (err) { status(err.message); return; }
-    if (Object.keys(next).length) e.overrides[S.screen][target] = next; else delete e.overrides[S.screen][target];
+    for (const tg of targets) {
+      const merged = { ...(e.overrides[S.screen][tg] ?? {}), ...patch };
+      for (const p of Object.keys(merged)) if (merged[p] == null) delete merged[p];
+      let next; try { next = cleanOverride(merged); } catch (err) { status(err.message); return; }
+      if (Object.keys(next).length) e.overrides[S.screen][tg] = next; else delete e.overrides[S.screen][tg];
+    }
     if (commit) changed();
   };
   const reset = (fn, label = "Reset") => Object.assign(el("button", { className: "btn small quiet", textContent: label }), { onclick: fn });
