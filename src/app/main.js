@@ -484,7 +484,7 @@ function drawEncoders() {
   if (!name) return;
   const m = machineOf(name), st = live ? stateFor(name) : null, colours = knobColours(themeFor(name));
   $("shift").hidden = $("note").hidden = $("repeat").hidden = !st;
-  if (st) { $("repeat").classList.toggle("on", !!st.arp); $("repeat").setAttribute("aria-pressed", String(!!st.arp));
+  if (st) { $("repeat").classList.toggle("on", arpOn); $("repeat").setAttribute("aria-pressed", String(arpOn));
             $("note").textContent = st.pitch ? `Play Note · ${NOTE_NAMES[st.pitch]}` : "Play Note"; }
   const k = kindOf(name), still = $("still-note");
   still.hidden = !!st && !live?.simulated && !live?.approximate;
@@ -559,19 +559,26 @@ const press = (v) => {
   $("note").classList.toggle("on", !!v); $("note").setAttribute("aria-pressed", String(!!v));
 };
 $("note").addEventListener("pointerdown", (e) => { $("note").setPointerCapture?.(e.pointerId); press(1); });
-for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) $("note").addEventListener(ev, () => { if (S.screen && stateFor(S.screen).note && !stateFor(S.screen).arp) press(0); });
+for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) $("note").addEventListener(ev, () => { if (S.screen && stateFor(S.screen).note && !arpOn) press(0); });
 $("note").addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); press(1); } });
 $("note").addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") press(0); });
 $("note").addEventListener("contextmenu", (e) => e.preventDefault());
-let arpTimer = null;
+let arpTimer = null, arpOn = false, arpLast = null;
 $("repeat").addEventListener("click", () => {
-  const st = stateFor(S.screen); st.arp = !st.arp;
+  arpOn = !arpOn;
   clearInterval(arpTimer); arpTimer = null;
-  if (st.arp) {
+  if (arpLast) { noteOff(arpLast); arpLast = null; }
+  if (arpOn) {
     let n = 0;
-    const beat = () => { if (!st.arp) return clearInterval(arpTimer); noteOn(st, n++ % NOTES.length); setTimeout(() => { if (st.arp) noteOff(st); }, 280); };
+    const beat = () => {
+      if (!arpOn || !S.screen) return;
+      const st = stateFor(S.screen);
+      if (arpLast && arpLast !== st) noteOff(arpLast);
+      arpLast = st; noteOn(st, n++ % NOTES.length);
+      setTimeout(() => { if (arpOn && arpLast === st) noteOff(st); }, 280);
+    };
     beat(); arpTimer = setInterval(beat, 375);
-  } else noteOff(st);
+  }
   drawEncoders();
 });
 
