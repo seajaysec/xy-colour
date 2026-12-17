@@ -30,7 +30,11 @@
   <aside class="pane screens" aria-label="Screens">
     <div class="pane-head">
       <input type="search" id="screen-search" placeholder="Find a screen" aria-label="Find a screen">
-      <div class="select-row"><label><input type="checkbox" id="select-all"> Select shown</label><span id="selected-count" class="caption"></span></div>
+      <div class="show-tabs" id="show-tabs" role="tablist" aria-label="Show" hidden>
+        <button class="chip on" role="tab" data-show="xy" aria-selected="true">On your XY</button>
+        <button class="chip" role="tab" data-show="all" aria-selected="false">Everything</button>
+      </div>
+      <div class="select-row"><label title="Ticked screens get the next theme you click"><input type="checkbox" id="select-all"> Tick all listed</label><span id="selected-count" class="caption"></span></div>
     </div>
     <div class="pane-body" id="screen-list"></div>
   </aside>

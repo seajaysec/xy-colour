@@ -39,7 +39,7 @@ const S = {
   screen: null, selected: null,
   kit: null,
   chosen: new Set(),
-  scope: "all", filter: "all", search: "",
+  scope: "all", filter: "all", search: "", show: "xy",
   collapsed: new Set(),
 };
 const connected = () => S.xy.size > 0;
@@ -112,7 +112,8 @@ const XY_GROUPS = [
 ];
 function screens() {
   const byTitle = (a, b) => titleOf(a).localeCompare(titleOf(b));
-  const kit = S.kit ? [...S.kit.byFile.entries()] : [];
+  const onlyXY = connected() && S.show !== "all";
+  const kit = S.kit ? [...S.kit.byFile.entries()].filter(([f]) => !onlyXY || S.xy.has(f)) : [];
   const of = (test) => kit.filter(([, m]) => test(m)).map(([f]) => f).sort(byTitle);
   const out = [
     { key: "base", label: "open-xy base", names: of((m) => m.origin === "official") },
@@ -133,7 +134,7 @@ function screens() {
   }
   const field = own.filter((n) => kindOf(n) === "meadow").sort(byTitle);
   if (field.length) out.push({ key: "field", label: "OP-1 Field engines", names: field });
-  return out;
+  return onlyXY ? out.filter((g) => g.names.length) : out;
 }
 const listed = () => screens().flatMap((g) => g.names);
 const hasFieldEngines = () => [...S.xy.keys()].some((n) => kindOf(n) === "meadow");
@@ -920,6 +921,11 @@ function countChosen() {
   $("selected-count").textContent = S.chosen.size ? `${S.chosen.size} selected` : "";
 }
 $("screen-search").oninput = (e) => { S.search = e.target.value; drawScreens(); };
+for (const b of document.querySelectorAll("[data-show]")) b.onclick = () => {
+  S.show = b.dataset.show;
+  for (const x of document.querySelectorAll("[data-show]")) { x.classList.toggle("on", x === b); x.setAttribute("aria-selected", String(x === b)); }
+  drawScreens();
+};
 $("select-all").onchange = (e) => {
   for (const g of screens()) if (!S.collapsed.has(g.key)) for (const n of g.names) if (wantScreen(n)) e.target.checked ? S.chosen.add(n) : S.chosen.delete(n);
   chosenChanged(); drawScreens();
@@ -929,7 +935,7 @@ function refresh() { drawScreens(); drawStage(); drawLibrary(); drawHeader(); }
 
 function drawHeader() {
   const on = connected();
-  $("connect-open").textContent = on ? "Your XY" : "Connect your XY"; $("connect-open").classList.toggle("on", on); $("send").hidden = !on; $("restore").hidden = !on; $("forget").hidden = !on;
+  $("connect-open").textContent = on ? "Your XY" : "Connect your XY"; $("connect-open").classList.toggle("on", on); $("show-tabs").hidden = !on; $("send").hidden = !on; $("restore").hidden = !on; $("forget").hidden = !on;
   $("save-zip").classList.toggle("hot", !on);
 }
 function openGuide() { if (!$("guide").open) $("guide").showModal(); }
