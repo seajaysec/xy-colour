@@ -5,7 +5,7 @@ import { fieldColours, fieldFamilies } from "../engine/field.js";
 import FIELD_ENGINES from "../../vendor/open-xy/field-engines.json";
 import { stockOwnership, ownerOf } from "../engine/ownership.js";
 import { elements, keyOf, find, checkStrict, attr } from "../engine/svgdoc.js";
-import { contrast, lightness, oklab, isGreyish, hex } from "../engine/colour.js";
+import { contrast, lightness, oklab, isGreyish, hex, mix } from "../engine/colour.js";
 import { recolourMachine, machineOwnership } from "../engine/machine.js";
 import { recolourFieldEngine, fieldEngineOwnership, withFieldColours } from "../engine/fieldengines.js";
 import { meadowPort } from "../engine/related.js";
@@ -261,16 +261,65 @@ function draw(host, text) {
 const modules = new Map(), snaps = new Map();
 const moduleOf = (m) => { if (!modules.has(m.id)) modules.set(m.id, compile(m)); return modules.get(m.id); };
 async function still(host, name, theme) {
+  if (running.has(host)) return;
   const text = render(name, theme), m = machineOf(name);
   if (!m?.preview?.wasm || !Kit.probedNow(m)) return draw(host, text);
   try {
     if (!snaps.has(text)) { snaps.set(text, snapshot(m, await moduleOf(m), text, template())); if (snaps.size > 300) snaps.clear(); }
+    if (running.has(host)) return;
     draw(host, snaps.get(text));
   } catch { draw(host, text); }
 }
 const lazy = new IntersectionObserver((entries) => {
   for (const e of entries) if (e.isIntersecting) { lazy.unobserve(e.target); e.target._draw?.(); }
 }, { rootMargin: "200px" });
+
+const running = new Map();
+const moving = new IntersectionObserver((entries) => {
+  for (const e of entries) e.isIntersecting ? startThumb(e.target) : stopThumb(e.target);
+}, { rootMargin: "0px" });
+async function startThumb(pic) {
+  const a = pic._anim; if (!a || running.has(pic) || running.size >= 40) return;
+  const { name, theme } = a, m = machineOf(name), text = render(name, theme);
+  const st = { params: Object.assign(Array(8).fill(0x3fffffff), m?.preview?.defaults ?? fieldMachine(name)?.preview?.defaults ?? []), shift: 0, note: 0 };
+  const slot = { live: null, st, base: [...st.params], f: Math.floor(Math.random() * 400) };
+  running.set(pic, slot);
+  try {
+    let live;
+    const svg = draw(pic, text);
+    if (m?.preview?.wasm && (m.preview.dot || Kit.probedNow(m))) {
+      const module = await moduleOf(m);
+      if (running.get(pic) !== slot) return;
+      live = m.preview.dot ? new DotLive(m, module, st) : new Live(m, module, template(), st);
+      live.attach(svg, text);
+    } else if (fieldMachine(name)) {
+      const fm = fieldMachine(name);
+      live = new Live(fm, null, template(), st, { player: new MotionPlayer(fm.preview.motion, fm.preview.graphics) });
+      live.attach(svg, text);
+    } else if (kindOf(name) === "meadow" && FIELD_RIGS[name.replace(/\.svg$/, "")]) {
+      live = new RigLive(name.replace(/\.svg$/, ""), FIELD_RIGS[name.replace(/\.svg$/, "")], st); live.attach(svg);
+    } else {
+      live = new FakeLive(ownershipFor(name, theme), st, { header: kindOf(name) !== "meadow" }); live.attach(svg);
+    }
+    live.running = false; cancelAnimationFrame(live.raf);
+    slot.live = live;
+    thumbTimer ??= setInterval(tickThumbs, 66);
+  } catch (e) { console.warn("moving picture off:", name, e.message); running.delete(pic); still(pic, name, theme); }
+}
+function stopThumb(pic) { const s = running.get(pic); if (!s) return; running.delete(pic); s.live?.stop?.(); if (!running.size) { clearInterval(thumbTimer); thumbTimer = null; } }
+let thumbTimer = null;
+function tickThumbs() {
+  for (const [pic, s] of running) {
+    if (!pic.isConnected) { stopThumb(pic); continue; }
+    if (!s.live) continue;
+    s.f++;
+    s.st.params = [...s.base];
+    for (let k = 0; k < 4; k++) s.st.params[k] = Math.round(0x7fffffff * (0.5 - 0.5 * Math.cos((s.f / 90 + k / 4) * 2 * Math.PI)));
+    const was = s.st.note; s.st.note = s.f % 30 < 12 ? 1 : 0;
+    if (s.st.note && !was) s.st.serial = ((s.st.serial ?? 0) + 2) >>> 0;
+    try { s.live.tick(); if (s.live.tick && s.live.views) s.live.tick(); } catch { stopThumb(pic); }
+  }
+}
 
 let live = null, stageEls = [], stageOwn = [];
 const knobState = new Map();
@@ -458,8 +507,28 @@ function noteOn(st, at = null) {
   st.step = at ?? ((st.step ?? -1) + 1) % NOTES.length;
   st.pitch = NOTES[st.step]; st.serial = ((st.serial ?? 0) + 2) >>> 0; st.note = 1;
   $("note").textContent = `Play Note · ${NOTE_NAMES[st.pitch]}`;
+  sound.on(st.pitch);
 }
-function noteOff(st) { st.note = 0; }
+function noteOff(st) { st.note = 0; sound.off(); }
+const sound = (() => {
+  let ctx = null, voice = null;
+  const stop = (v, at) => { v.gain.gain.cancelScheduledValues(at); v.gain.gain.setTargetAtTime(0, at, 0.08); v.oscs.forEach((o) => o.stop(at + 0.6)); };
+  return {
+    on(midi) {
+      ctx ??= new AudioContext();
+      if (ctx.state === "suspended") ctx.resume();
+      const now = ctx.currentTime, f = 440 * 2 ** ((midi - 69) / 12);
+      if (voice) stop(voice, now);
+      const gain = ctx.createGain(), lp = ctx.createBiquadFilter();
+      lp.type = "lowpass"; lp.frequency.setValueAtTime(f * 6, now); lp.frequency.exponentialRampToValueAtTime(f * 2, now + 0.4);
+      gain.gain.setValueAtTime(0, now); gain.gain.linearRampToValueAtTime(0.18, now + 0.008); gain.gain.setTargetAtTime(0.1, now + 0.01, 0.15);
+      const oscs = [["triangle", 0], ["square", 7]].map(([type, cents]) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = cents; const g = ctx.createGain(); g.gain.value = type === "square" ? 0.25 : 1; o.connect(g).connect(lp); o.start(now); return o; });
+      lp.connect(gain).connect(ctx.destination);
+      voice = { gain, oscs };
+    },
+    off() { if (ctx && voice) { stop(voice, ctx.currentTime); voice = null; } },
+  };
+})();
 const press = (v) => {
   if (!S.screen) return;
   const st = stateFor(S.screen);
@@ -477,8 +546,8 @@ $("repeat").addEventListener("click", () => {
   clearInterval(arpTimer); arpTimer = null;
   if (st.arp) {
     let n = 0;
-    const beat = () => { if (!st.arp) return clearInterval(arpTimer); noteOn(st, n++ % NOTES.length); setTimeout(() => { if (st.arp) noteOff(st); }, 180); };
-    beat(); arpTimer = setInterval(beat, 250);
+    const beat = () => { if (!st.arp) return clearInterval(arpTimer); noteOn(st, n++ % NOTES.length); setTimeout(() => { if (st.arp) noteOff(st); }, 280); };
+    beat(); arpTimer = setInterval(beat, 375);
   } else noteOff(st);
   drawEncoders();
 });
@@ -523,6 +592,8 @@ function drawPalette() {
       if (!used[k].has(i)) input.classList.add("unused");
       row.append(input);
     });
+    const one = colourInput(fams[k][2], (v) => { const e = editable(); e.knobs[k] = shadesOf(v); }, `knob ${k + 1}: all five shades from one colour`);
+    row.append(el("label", { className: "one", title: `Make all of knob ${k + 1}'s shades from one colour` }, el("span", { textContent: "from one" }), one));
     row.addEventListener("pointerenter", () => pulse(k)); row.addEventListener("pointerleave", () => pulse(null));
     row.ondragover = (e) => { if (e.dataTransfer.types.includes("text/x-xy-knob")) { e.preventDefault(); row.classList.add("drop"); } };
     row.ondragleave = () => row.classList.remove("drop");
@@ -691,6 +762,8 @@ function roleOf(tag, attrName, shownColour, knob, t) {
   return null;
 }
 
+const shadesOf = (c) => [mix(c, "#000000", 0.72), mix(c, "#000000", 0.38), c.toUpperCase(), mix(c, "#FFFFFF", 0.38), mix(c, "#FFFFFF", 0.75)].map((x) => x.toUpperCase());
+
 let cardPics = [];
 function drawLibrary() {
   const host = $("library"), cur = S.screen ? themeFor(S.screen) : null;
@@ -829,7 +902,8 @@ function drawScreens() {
         if (phone.matches) showPane("screen");
       };
       pic._draw = () => still(pic, name, theme);
-      lazy.observe(pic);
+      pic._anim = { name, theme };
+      lazy.observe(pic); moving.observe(pic);
       host.append(row);
     }
   }

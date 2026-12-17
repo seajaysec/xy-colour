@@ -254,3 +254,6 @@ input[type=checkbox] { accent-color: var(--ink); width: 15px; height: 15px; }
 
 .undo-redo { display: flex; gap: .3rem; }
 .undo-redo .btn:disabled { opacity: .35; }
+
+.fam .one { display: inline-flex; align-items: center; gap: .3rem; margin-left: .4rem; font-size: 12px; color: var(--dim); white-space: nowrap; }
+.fam .one input { width: 28px; }

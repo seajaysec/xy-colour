@@ -157,7 +157,7 @@ export class FakeLive {
   attach(svg) {
     const els = [svg, ...svg.querySelectorAll("*")];
     const LEAF = /^(path|rect|circle|ellipse|polygon|polyline|line|text)$/;
-    const parts = [[], [], [], []], values = [null, null, null, null];
+    const parts = [[], [], [], []], glow = [[], [], [], []], values = [null, null, null, null];
     this.owners.forEach((o, i) => {
       const el = els[i];
       if (!el || !LEAF.test(el.localName)) return;
@@ -167,11 +167,11 @@ export class FakeLive {
         return;
       }
       if (o.knob == null || o.locked) return;
-      if (box.width * box.height > 480 * 220 * 0.08 || box.width > 150 || box.height > 150) return;
+      if (box.width * box.height > 480 * 220 * 0.08 || box.width > 150 || box.height > 150) { glow[o.knob].push(el); return; }
       el.style.transformBox = "fill-box"; el.style.transformOrigin = "center";
       parts[o.knob].push(el);
     });
-    this.views.set(svg, { parts, values });
+    this.views.set(svg, { parts, glow, values });
     return new Map();
   }
   detach(svg) { this.views.delete(svg); }
@@ -184,6 +184,7 @@ export class FakeLive {
         const shiver = st.note ? Math.sin(t * 18 + k) * 0.04 : 0;
         const s = 0.88 + 0.24 * x + shiver, dx = (x - 0.5) * 6;
         for (const el of v.parts[k]) el.style.transform = `translateX(${dx.toFixed(2)}px) scale(${s.toFixed(3)})`;
+        for (const el of v.glow[k]) el.style.opacity = (0.55 + 0.45 * x + (st.note ? 0.05 : 0)).toFixed(3);
         if (v.values[k]) v.values[k].textContent = String(Math.round(x * 100));
       }
     }
@@ -191,6 +192,7 @@ export class FakeLive {
   stop() {
     this.running = false; cancelAnimationFrame(this.raf);
     for (const [, v] of this.views) for (const p of v.parts) for (const el of p) el.style.transform = "";
+    for (const [, v] of this.views) for (const p of v.glow) for (const el of p) el.style.opacity = "";
     this.views.clear();
   }
 }
