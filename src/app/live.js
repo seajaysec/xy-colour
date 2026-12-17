@@ -88,7 +88,7 @@ export class Live {
   stop() { this.running = false; cancelAnimationFrame(this.raf); this.views.clear(); }
 }
 
-export function snapshot(machine, module, text, template, frames = 12) {
+export function snapshot(machine, module, text, template, frames = 12, at = null, note = 0) {
   const top = headerCount(text, template);
   const tops = elements(text).filter((e) => e.parent === 0);
   if (tops.length <= top) return text;
@@ -96,11 +96,11 @@ export function snapshot(machine, module, text, template, frames = 12) {
   const display = new PreviewDisplay(module);
   if (machine.preview.sample) fillSample(display);
   const renderer = new SvgDisplay(fragment, machine.preview.graphics);
-  const params = Object.assign(Array(8).fill(0), machine.preview.defaults ?? []);
+  const params = at ?? Object.assign(Array(8).fill(0), machine.preview.defaults ?? []);
   const row = machine.preview.shift ? { held: 0, line: 0, values: machine.preview.shift } : null;
   for (let f = 0; f < frames; f++)
-    renderer.apply(display.tick(shownControls(params, [0, 1, 2, 3]), Math.round((f * 1024) / 60), 0, 0, false,
-      { held_notes: 0, note_off_serial: 0 }, 0, 0, [0, 0, 0, 0], null, { pan: 0, level: 0 }, 0, row));
+    renderer.apply(display.tick(shownControls(params, [0, 1, 2, 3]), Math.round((f * 1024) / 60), note ? 1 : 0, 0, false,
+      { held_notes: note ? 1 : 0, note_off_serial: 0 }, 0, 0, [0, 0, 0, 0], null, { pan: 0, level: 0 }, 0, row));
   const values = [0, 1, 2, 3].map((i) => renderer.header[i] || String(Math.round((params[i] / MAX) * 100)));
   let v = 0;
   const headed = head.replace(/(<g id="values">[\s\S]*?<\/g>\s*<\/g>)/, (blk) => blk.replace(/>([^<]*)<\/text>/g, () => `>${values[v++] ?? ""}</text>`));
@@ -274,4 +274,11 @@ export class RigLive {
     for (const [, parts] of this.views) for (const list of parts) for (const p of list) { p.el.style.transform = ""; p.el.style.visibility = ""; }
     this.views.clear();
   }
+}
+
+export function states(machine, module, text, template) {
+  const MAX = 0x7fffffff, base = Object.assign(Array(8).fill(0x3fffffff), machine.preview.defaults ?? []);
+  const sets = [[base, 0], [base, 1]];
+  for (let k = 0; k < 4; k++) for (const v of [0, MAX]) { const p = [...base]; p[k] = v; sets.push([p, 0]); }
+  return sets.map(([p, n]) => snapshot(machine, module, text, template, 6, p, n));
 }

@@ -1,5 +1,5 @@
 import { deriveRoles, neutral, fillDefaults, legibleCandidates } from "./theme.js";
-import { legibleTexts, boxOf } from "./legible.js";
+import { legibleTexts, legibleAcross, boxOf } from "./legible.js";
 import { elements, attr, applyOverrides, checkStrict } from "./svgdoc.js";
 import { check, toClassic, expand, classicTable } from "./stockmap.js";
 import { fieldFamilies } from "./field.js";
@@ -133,6 +133,7 @@ export function recolourMachine(name, text, machine, probed, theme, ctx = {}) {
   if (T.ramp && neutral(T, 0) !== "#000000") out = fillDefaults(out, neutral(T, 0));
   const underOf = new Map(own.filter((o) => o.kind === "header" && o.half != null && !o.cell).map((o) => [o.index, roles.KNOBS[o.knob][o.half]]));
   if (theme.base !== "field") out = legibleTexts(text, out, legibleCandidates(T), { ground: neutral(T, 0), underOf, hints: true });
+  if (theme.base !== "field" && ctx.drawn) out = legibleAcross(text, out, ctx.drawn, legibleCandidates(T), neutral(T, 0));
   out = applyOverrides(out, ctx.tags?.[name], roles);
   out = applyOverrides(out, theme.overrides?.[name], roles);
   if (theme.classic) out = toClassic(out, classicTable());

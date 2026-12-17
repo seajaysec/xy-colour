@@ -16,7 +16,7 @@ import * as store from "./store.js";
 import { zip, download } from "./zip.js";
 import * as device from "./device.js";
 import * as Kit from "./kit.js";
-import { Live, DotLive, FakeLive, RigLive, snapshot } from "./live.js";
+import { Live, DotLive, FakeLive, RigLive, snapshot, states } from "./live.js";
 import { fieldRecipes, FIELD_RIGS, FIELD_CONTROLS } from "../engine/field-motion.js";
 import { MotionPlayer } from "../engine/fieldmotion.js";
 import { loadPicture, themeFromPicture } from "./picture.js";
@@ -260,16 +260,18 @@ const cache = new Map(), failed = new Set();
 const fieldFamiliesNow = () => fieldColours();
 const ctxFor = (name) => ({ tags: S.tags });
 const usable = () => true;
-function render(name, theme) {
+function render(name, theme, quick = false) {
   const m = machineOf(name), probed = m ? Kit.probedNow(m) : null;
-  const key = [name, JSON.stringify(theme), JSON.stringify(S.tags[name] ?? {}), probed ? 1 : 0].join("\u0000");
+  const module = !quick && m && probed && m.preview?.wasm && !m.preview.dot ? compiled.get(m.id) : null;
+  if (!quick && m && probed && m.preview?.wasm && !m.preview.dot && !module) moduleOf(m).then(() => { cache.clear(); if (S.screen === name) drawStage(); }).catch(() => {});
+  const key = [name, JSON.stringify(theme), JSON.stringify(S.tags[name] ?? {}), probed ? 1 : 0, module ? 1 : 0].join("\u0000");
   if (cache.has(key)) return cache.get(key);
   const src = srcOf(name);
   let out = src;
   try {
     if (theme.base === "stock" || !usable(theme)) out = src;
     else if (kindOf(name) === "meadow") out = recolourFieldEngine(name, src, theme, ctxFor(name));
-    else if (kindOf(name) === "machine") out = recolourMachine(name, src, m, probed, theme, ctxFor(name));
+    else if (kindOf(name) === "machine") out = recolourMachine(name, src, m, probed, theme, { ...ctxFor(name), drawn: module ? (svg) => drawnStates(m, module, svg) : null });
     else out = recolourStock(name, src, theme, ctxFor(name));
     failed.delete(name + theme.id);
   } catch (e) { console.error(name, e); failed.add(name + theme.id); }
@@ -292,11 +294,17 @@ function draw(host, text) {
   root.replaceChildren(el("style", { textContent: SHADOW }), document.importNode(svg, true));
   return root.querySelector("svg");
 }
-const modules = new Map(), snaps = new Map();
-const moduleOf = (m) => { if (!modules.has(m.id)) modules.set(m.id, compile(m)); return modules.get(m.id); };
+const modules = new Map(), snaps = new Map(), compiled = new Map();
+const drawnCache = new Map();
+function drawnStates(m, module, svg) {
+  const key = m.id + "\u0000" + svg;
+  if (!drawnCache.has(key)) { if (drawnCache.size > 60) drawnCache.clear(); drawnCache.set(key, states(m, module, svg, template())); }
+  return drawnCache.get(key);
+}
+const moduleOf = (m) => { if (!modules.has(m.id)) modules.set(m.id, compile(m).then((x) => { compiled.set(m.id, x); return x; })); return modules.get(m.id); };
 async function still(host, name, theme) {
   if (running.has(host)) return;
-  const text = render(name, theme), m = machineOf(name);
+  const text = render(name, theme, true), m = machineOf(name);
   if (!m?.preview?.wasm || !Kit.probedNow(m)) return draw(host, text);
   try {
     if (!snaps.has(text)) { snaps.set(text, snapshot(m, await moduleOf(m), text, template())); if (snaps.size > 300) snaps.clear(); }
@@ -314,7 +322,7 @@ const moving = new IntersectionObserver((entries) => {
 }, { rootMargin: "0px" });
 async function startThumb(pic) {
   const a = pic._anim; if (!a || running.has(pic) || running.size >= 40) return;
-  const { name, theme } = a, m = machineOf(name), text = render(name, theme);
+  const { name, theme } = a, m = machineOf(name), text = render(name, theme, true);
   const st = { params: Object.assign(Array(8).fill(0x3fffffff), m?.preview?.defaults ?? fieldMachine(name)?.preview?.defaults ?? []), shift: 0, note: 0 };
   const slot = { live: null, st, base: [...st.params], f: Math.floor(Math.random() * 400) };
   running.set(pic, slot);
@@ -703,10 +711,10 @@ function usedStops(name, t, fams) {
   const fixed = codeDrawnOf(name);
   const shown = (svg) => (fixed ? svg.replace(/<[a-z]+\b[^>]*\sid="([^"]+)"[^>]*>/g, (m, id) => (fixed.has(id) ? "" : m)) : svg);
   if (t.knobs) {
-    const base = shown(render(name, t));
+    const base = shown(render(name, t, true));
     for (let k = 0; k < 4; k++) for (let i = 0; i < 5; i++) {
       const probe = { ...t, knobs: t.knobs.map((f, kk) => f.map((c, ii) => (kk === k && ii === i ? (c.toUpperCase() === "#FF00FE" ? "#00FF01" : "#FF00FE") : c))) };
-      if (shown(render(name, probe)) !== base) used[k].add(i);
+      if (shown(render(name, probe, true)) !== base) used[k].add(i);
     }
   } else {
     const text = render(name, t), labs = fams.map((f) => f.map(oklab));
@@ -901,7 +909,7 @@ function themeCard(t, on) {
 }
 function cardPreview(pic, t) {
   const name = S.screen; if (!name) return;
-  const text = render(name, t);
+  const text = render(name, t, true);
   if (live) { const svg = draw(pic, text); try { live.attach(svg, text, true); return; } catch {} }
   still(pic, name, t);
 }
@@ -1239,6 +1247,7 @@ async function wantedMachines() {
     if (m.preview?.wasm && !m.preview.dot && !Kit.probedNow(m)) { progress(i / names.length, `Learning which knob moves what: ${m.name} (${i + 1} of ${names.length})`); await Kit.probed(m).catch(() => {}); }
     const t = themeFor(name), was = Kit.installed(S.kit, m);
     if (t.base === "stock") continue;
+    if (m.preview?.wasm && !m.preview.dot && Kit.probedNow(m)) await moduleOf(m).catch(() => {});
     const text = render(name, t);
     if (failed.has(name + t.id)) { lastFailures.push(titleOf(name)); continue; }
     try {
@@ -1258,7 +1267,10 @@ async function wanted() {
     const t = themeFor(name);
     let bytes;
     if (t.base === "stock") bytes = originals[name]?.bytes ?? S.device.get(name);
-    else { const text = render(name, t); if (failed.has(name + t.id)) { lastFailures.push(titleOf(name)); continue; } bytes = enc.encode(text); }
+    else {
+      const m = machineOf(name);
+      if (m?.preview?.wasm && !m.preview.dot && Kit.probedNow(m)) await moduleOf(m).catch(() => {});
+      const text = render(name, t); if (failed.has(name + t.id)) { lastFailures.push(titleOf(name)); continue; } bytes = enc.encode(text); }
     const now = S.device.get(name);
     if (!now || bytes.length !== now.length || bytes.some((v, i) => v !== now[i])) out.set(name, bytes);
   }

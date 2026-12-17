@@ -68,7 +68,7 @@ function parseTransform(s) {
 const apply = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
 
 const SHAPE = new Set(["rect", "circle", "ellipse", "polygon", "polyline", "path"]);
-function pairs(text, ground) {
+export function pairs(text, ground) {
   const els = elements(text), tags = els.map((e) => text.slice(e.start, e.openEnd));
   const fillOf = (i) => { for (let p = i; p >= 0; p = els[p].parent) { const c = attr(tags[p], "fill"); if (c === "none") return null; if (c) return hex(c); } return "#000000"; };
   const ctm = [];
@@ -160,6 +160,37 @@ export function legibleTexts(before, after, candidates, { ground = "#000000", gr
     const e = els[i], tag = s.slice(e.start, e.openEnd);
     const next = /\sfill="[^"]*"/.test(tag) ? tag.replace(/(\sfill=")[^"]*(")/, `$1${c}$2`) : tag.replace(/^<text/, `<text fill="${c}"`);
     s = s.slice(0, e.start) + next + s.slice(e.openEnd);
+  }
+  return s;
+}
+
+export function legibleAcross(source, out, drawn, candidates, ground = "#000000") {
+  let was, now;
+  try { was = drawn(source); now = drawn(out); } catch { return out; }
+  const byId = (svgs) => { const m = new Map(); for (const s of svgs) { const { out: o, els } = pairs(s, ground); for (const [i, v] of o) if (els[i].id) (m.get(els[i].id) ?? m.set(els[i].id, []).get(els[i].id)).push(v); } return m; };
+  const before = byId(was), after = byId(now);
+  const els = elements(out), fills = new Map();
+  for (const e of els) if (e.tag === "text" && e.id) { const f = /\sfill="(#[0-9A-Fa-f]{6})"/.exec(out.slice(e.start, e.openEnd)); if (f) fills.set(e.id, f[1].toUpperCase()); }
+  const picks = new Map();
+  for (const [id, seen] of after) {
+    const fileFill = fills.get(id); if (!fileFill) continue;
+    if (seen.some(([f]) => f.toUpperCase() !== fileFill)) continue;
+    const old = before.get(id) ?? [];
+    if (!old.length || old.filter(([f, u]) => contrast(f, u) >= 3).length < old.length / 2) continue;
+    const unders = [...new Set(seen.map(([, u]) => u))], want = needs(seen[0][2]);
+    const score = (c) => Math.min(...unders.map((u) => contrast(c, u)));
+    if (score(fileFill) >= want) continue;
+    const worst = unders.reduce((w, u) => (contrast(fileFill, u) < contrast(fileFill, w) ? u : w), unders[0]);
+    let c = reach(fileFill, worst, want);
+    if (!c || score(c) < want) { c = null; let best = score(fileFill); for (const x of [...candidates, "#000000", "#FFFFFF"]) { const k = score(x); if (k > best) { best = k; c = x; } } }
+    if (c) picks.set(id, c);
+  }
+  if (!picks.size) return out;
+  let s = out;
+  for (const e of [...els].reverse()) {
+    if (e.tag !== "text" || !picks.has(e.id)) continue;
+    const tag = s.slice(e.start, e.openEnd), c = picks.get(e.id);
+    s = s.slice(0, e.start) + tag.replace(/(\sfill=")[^"]*(")/, `$1${c}$2`) + s.slice(e.openEnd);
   }
   return s;
 }
