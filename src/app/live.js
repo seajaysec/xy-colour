@@ -68,8 +68,13 @@ export class Live {
     const row = m.preview.shift ? { held: st.shift, line: 0, values: m.preview.shift } : null;
     try {
       if (this.player) this.frame = this.player.frame(st.params, st.note, st.shift);
-      else this.frame = this.display.tick(shownControls(st.params, shown), Math.round((this.f++ * 1024) / 60) | 0, st.note ? 1 : 0, 0, false,
-        { held_notes: st.note ? 1 : 0, note_off_serial: 0 }, 0, st.shift, [0, 0, 0, 0], null, { pan: 0, level: 0 }, 0, row);
+      else {
+        const serial = st.serial ?? (st.note ? 1 : 0);
+        const trigger = m.preview.kit && st.note && st.pitch >= 53 && st.pitch <= 76
+          ? { key: st.pitch, model: 0, controls: st.params.slice(0, 8).map((v) => v | 0) } : null;
+        this.frame = this.display.tick(shownControls(st.params, shown), Math.round((this.f++ * 1024) / 60) | 0, serial >>> 0, 0, false,
+          { held_notes: st.note ? 1 : 0, note_off_serial: st.note ? Math.max(0, serial - 1) >>> 0 : serial >>> 0 }, 0, st.shift, [0, 0, 0, 0], null, { pan: 0, level: 0 }, 0, row, null, trigger);
+      }
     } catch (e) {
       if ((this.restarts = (this.restarts ?? 0) + 1) > 20 || this.player) { if (this.restarts > 20) this.stop(); return; }
       this.display = new PreviewDisplay(this.module); if (this.machine.preview.sample) fillSample(this.display); return;

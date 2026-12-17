@@ -370,7 +370,8 @@ function drawEncoders() {
   if (!name) return;
   const m = machineOf(name), st = live ? stateFor(name) : null, colours = knobColours(themeFor(name));
   $("shift").hidden = $("note").hidden = $("repeat").hidden = !st;
-  if (st) { $("repeat").classList.toggle("on", !!st.repeat); $("repeat").setAttribute("aria-pressed", String(!!st.repeat)); }
+  if (st) { $("repeat").classList.toggle("on", !!st.arp); $("repeat").setAttribute("aria-pressed", String(!!st.arp));
+            $("note").textContent = st.pitch ? `Play Note · ${NOTE_NAMES[st.pitch]}` : "Play Note"; }
   const k = kindOf(name), still = $("still-note");
   still.hidden = !!st && !live?.simulated && !live?.approximate;
   still.textContent = live?.simulated ? "Simulated." : live?.approximate ? "Approximate motion."
@@ -409,20 +410,34 @@ function drawEncoders() {
   }
 }
 $("shift").addEventListener("click", () => { const st = stateFor(S.screen); st.shift = st.shift ? 0 : 1; drawEncoders(); });
-const holdNote = (v) => { if (S.screen) stateFor(S.screen).note = v; $("note").classList.toggle("on", !!v); $("note").setAttribute("aria-pressed", String(!!v)); };
-$("note").addEventListener("pointerdown", (e) => { $("note").setPointerCapture?.(e.pointerId); holdNote(1); });
-for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) $("note").addEventListener(ev, () => holdNote(0));
-$("note").addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); holdNote(1); } });
-$("note").addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") holdNote(0); });
+const NOTES = [57, 60, 64, 60, 57, 60, 64, 67];
+const NOTE_NAMES = { 57: "A3", 60: "C4", 64: "E4", 67: "G4" };
+function noteOn(st, at = null) {
+  st.step = at ?? ((st.step ?? -1) + 1) % NOTES.length;
+  st.pitch = NOTES[st.step]; st.serial = ((st.serial ?? 0) + 2) >>> 0; st.note = 1;
+  $("note").textContent = `Play Note · ${NOTE_NAMES[st.pitch]}`;
+}
+function noteOff(st) { st.note = 0; }
+const press = (v) => {
+  if (!S.screen) return;
+  const st = stateFor(S.screen);
+  if (v) noteOn(st); else noteOff(st);
+  $("note").classList.toggle("on", !!v); $("note").setAttribute("aria-pressed", String(!!v));
+};
+$("note").addEventListener("pointerdown", (e) => { $("note").setPointerCapture?.(e.pointerId); press(1); });
+for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) $("note").addEventListener(ev, () => { if (S.screen && stateFor(S.screen).note && !stateFor(S.screen).arp) press(0); });
+$("note").addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); press(1); } });
+$("note").addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") press(0); });
 $("note").addEventListener("contextmenu", (e) => e.preventDefault());
-let repeatTimer = null;
+let arpTimer = null;
 $("repeat").addEventListener("click", () => {
-  const st = stateFor(S.screen); st.repeat = !st.repeat;
-  clearInterval(repeatTimer); repeatTimer = null;
-  if (st.repeat) {
-    const beat = () => { st.note = 1; setTimeout(() => { if (st.repeat) st.note = 0; }, 600); };
-    beat(); repeatTimer = setInterval(() => (st.repeat ? beat() : clearInterval(repeatTimer)), 1000);
-  } else st.note = 0;
+  const st = stateFor(S.screen); st.arp = !st.arp;
+  clearInterval(arpTimer); arpTimer = null;
+  if (st.arp) {
+    let n = 0;
+    const beat = () => { if (!st.arp) return clearInterval(arpTimer); noteOn(st, n++ % NOTES.length); setTimeout(() => { if (st.arp) noteOff(st); }, 180); };
+    beat(); arpTimer = setInterval(beat, 250);
+  } else noteOff(st);
   drawEncoders();
 });
 
