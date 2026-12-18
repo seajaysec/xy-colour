@@ -2200,29 +2200,22 @@ async function sendFiles(files, label, { restoring = false } = {}) {
 }
 $("send").onclick = async (e) => {
   if (!device.supported()) { status("Sending needs Chrome or Edge on a Mac."); return; }
+  if (!connected()) { status("Connect your XY first."); return; }
   const button = e.currentTarget;
-  if (armed === button && button._files) {
-    const files = button._files;
-    armed = null; button.classList.remove("armed"); button.textContent = button.dataset.label;
-    button.disabled = true;
-    status("Sending to the XY…");
-    try {
-      const { sent, error } = await sendFiles(files, "Sending");
-      status(error ? `Stopped after ${sent} of ${files.size}: ${error.message} Restore originals puts back what was replaced.`
-                   : `Sent ${sent} screens. Done. Press track 2 on the XY to restart and see them.` + failedNote());
-    } finally { button.disabled = false; progress(null); button._files = null; }
-    return;
-  }
-  status("Preparing the screens to send…");
+  if (button.disabled) return;
   button.disabled = true;
+  status("Preparing the screens…");
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   let files;
   try { files = await wanted(); }
-  finally { button.disabled = false; progress(null); }
-  if (!files.size) { status("Nothing to send. The XY already has every screen as shown." + failedNote()); return; }
-  button._files = files;
-  status(`Ready. Press Send to XY again to send ${files.size} screens.`);
-  arm(button, `Send ${files.size} screens?`, () => {});
+  finally { progress(null); }
+  if (!files?.size) { button.disabled = false; status("Nothing to send. The XY already has every screen as shown." + failedNote()); return; }
+  status("Sending the screens…");
+  try {
+    const { sent, error } = await sendFiles(files, "Sending");
+    status(error ? `Stopped after ${sent} of ${files.size}: ${error.message} Restore originals puts back what was replaced.`
+                 : "Restart XY to see it in action." + failedNote());
+  } finally { button.disabled = false; progress(null); }
 };
 $("restore").onclick = async (e) => {
   const button = e.currentTarget, originals = (await store.get("originals2")) ?? {};
@@ -2232,7 +2225,7 @@ $("restore").onclick = async (e) => {
   if (!names.length) { status("Nothing to restore: every screen on the XY is as it came."); return; }
   arm(button, `Restore ${names.length}?`, async () => {
     const { sent, error } = await sendFiles(files, "Restoring", { restoring: true });
-    status(error ? `Stopped after ${sent} of ${names.length}: ${error.message}` : `Restored ${sent} screens. Press track 2 on the XY to restart.`);
+    status(error ? `Stopped after ${sent} of ${names.length}: ${error.message}` : "Restart XY to see it in action.");
   });
 };
 

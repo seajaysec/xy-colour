@@ -24,7 +24,7 @@ are sent: nothing is installed.
 1. Put the XY in file transfer mode: switch it off, hold **COM** while switching it on, press
    **track 3** ("dev menu", which open-xy turns on), then **track 2** ("mtp file transfer (mac)").
 2. **Read from the XY**.
-3. **Send to XY**, then press **track 2** ("exit") on the XY to restart.
+3. **Send to XY**. It prepares the screens, then writes them. Restart the XY to see it.
 
 Each screen Send replaces is kept in this browser before it is touched. Only `content/display/*.svg`
 is ever written. **Restore originals** puts back everything the page replaced. The **Stock** theme
