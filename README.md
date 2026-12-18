@@ -12,8 +12,8 @@ Everything happens in the page. Nothing you open leaves your browser.
 2. Pick themes on the right: for every screen, the one you are on, or the ones you tick on the
    left. Drag a knob swatch from any theme onto a knob row (or use its ⋯ menu) to borrow that
    knob's colours.
-3. **Download zip**: each machine's screen file, as open-xy installs it, in your colours, with a
-   README. Copy the ones you have installed into `content/display` on your XY.
+3. **Save pack** writes one JSON file for the whole pack. **Open pack** replaces the pack in the
+   page with that file. Sending screens to an XY is **Send to XY**, in the browser.
 
 ### Connect your XY
 
@@ -26,9 +26,9 @@ are sent: nothing is installed.
 2. **Read from the XY**.
 3. **Send to XY**, then press **track 2** ("exit") on the XY to restart.
 
-Each screen Send replaces is kept in this browser before it is touched and downloaded as a backup
-zip. Only `content/display/*.svg` is ever written. **Restore originals** puts back everything the
-page replaced. The **Stock** theme leaves every screen in its own colours.
+Each screen Send replaces is kept in this browser before it is touched. Only `content/display/*.svg`
+is ever written. **Restore originals** puts back everything the page replaced. The **Stock** theme
+leaves every screen in its own colours.
 
 If your XY has OP-1 Field engines installed with open-xy (0.0.8 or later), they appear in a group
 of their own, along with two presets, **Field colours** and **Field classic**, made from the OP-1
@@ -87,7 +87,7 @@ CXX=clang++ uv run --no-project --with numpy==2.3.5 python tools/build-previews.
 
 ```sh
 npm install
-npm run dev     # http://localhost:5179 (can download the kit itself)
+npm run dev     # http://localhost:5179, or the next free port (can download the kit itself)
 npm run build   # dist/xy-colour.html, one offline file
 ```
 

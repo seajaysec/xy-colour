@@ -43,23 +43,63 @@ function pyG(x) {
 
 const round3 = (x) => Math.round(x * 1000) / 1000;
 
-function makeMapColour(R) {
-  return function mapColour(c, attr = "fill") {
-    c = expand(c);
-    let out;
-    if (Object.hasOwn(R.ACCENTS, c)) {
-      out = R.ACCENTS[c];
-    } else {
+let paintOrigins = new Map();
+let paintNear = [];
+export function registerPaintOrigins(map, near = []) { paintOrigins = map; paintNear = near; }
+function rampAtLevel(R, level) {
+  let best = R.RAMP[0];
+  for (const e of R.RAMP) if (Math.abs(e[0] - level) < Math.abs(best[0] - level)) best = e;
+  return best[1];
+}
+function fromOrigin(R, origin) {
+  if (origin?.k != null && R.FAMILIES?.[origin.k]?.[origin.i] != null) return R.FAMILIES[origin.k][origin.i];
+  if (origin?.level != null) return rampAtLevel(R, origin.level);
+  return null;
+}
+function ownColour(R, c) {
+  for (const [, col] of R.RAMP ?? []) if (String(col).toUpperCase() === c) return col;
+  for (const family of R.FAMILIES ?? []) for (const col of family) if (String(col).toUpperCase() === c) return col;
+  return null;
+}
+function nearOrigin(c) {
+  const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
+  let best = null, bestD = 13, second = 13;
+  for (const e of paintNear) {
+    const d = (e.r - r) ** 2 + (e.g - g) ** 2 + (e.b - b) ** 2;
+    if (d < bestD) { second = bestD; bestD = d; best = e.origin; }
+    else if (d < second) second = d;
+  }
+  if (!best || bestD > 12 || second <= 12) return null;
+  return best;
+}
+export function knownRole(R, c) {
+  c = expand(c);
+  if (Object.hasOwn(R.ACCENTS, c) || ownColour(R, c)) return true;
+  const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
+  if (Math.max(r, g, b) - Math.min(r, g, b) <= 12) return true;
+  return paintOrigins.has(c) || nearOrigin(c) != null;
+}
+export function roleColour(R, c, attr = "fill") {
+  c = expand(c);
+  let out;
+  if (Object.hasOwn(R.ACCENTS, c)) {
+    out = R.ACCENTS[c];
+  } else {
+    const own = ownColour(R, c);
+    if (own) out = own;
+    else {
       const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
-      if (Math.max(r, g, b) - Math.min(r, g, b) > 12) return c;
-      const v = Math.floor((r + g + b) / 3);
-      let best = R.RAMP[0];
-      for (const e of R.RAMP) if (Math.abs(e[0] - v) < Math.abs(best[0] - v)) best = e;
-      out = best[1];
+      const wide = Math.max(r, g, b) - Math.min(r, g, b) > 12;
+      const origin = wide ? (paintOrigins.get(c) ?? nearOrigin(c)) : null;
+      if (wide && !origin) return c;
+      out = (origin && fromOrigin(R, origin)) || rampAtLevel(R, Math.floor((r + g + b) / 3));
     }
-    if (attr === "stroke" && Object.hasOwn(R.DARK_STROKES, out)) return R.DARK_STROKES[out];
-    return out;
-  };
+  }
+  if (attr === "stroke" && Object.hasOwn(R.DARK_STROKES, out)) return R.DARK_STROKES[out];
+  return out;
+}
+function makeMapColour(R) {
+  return (c, attr = "fill") => roleColour(R, c, attr);
 }
 
 export function groupSpans(s, pattern) {
@@ -165,12 +205,12 @@ export function makeRecolour(R, own = OWN) {
     const out = []; let pos = 0;
     for (const [start, end] of groupSpans(s, 'param_x5F_bar[^"]*')) {
       let seg = s.slice(start, end);
-      seg = seg.replace(/<rect(?: x="(\d+(?:\.\d+)?)")?[^>]*width="60" height="20"[^>]*\/>/g, (m0, g1) => {
-        const n = Math.trunc(parseFloat(g1 || 0));
+      seg = seg.replace(/<rect\b[^>]*width="60" height="20"[^>]*\/>/g, (m0) => {
+        const n = Math.trunc(parseFloat((/\sx="([\d.]+)"/.exec(m0) || [])[1] || 0));
         const q = Math.floor(n / 60), k = Math.floor(q / 2), half = q % 2;
         return setFill(m0, R.KNOBS[k][half]);
       });
-      out.push(s.slice(pos, start), protect(textColours(seg, R.TEXT_ON)));
+      out.push(s.slice(pos, start), textColours(seg, R.TEXT_ON));
       pos = end;
     }
     out.push(s.slice(pos));
@@ -186,7 +226,7 @@ export function makeRecolour(R, own = OWN) {
         const xs = [...m0.matchAll(/(-?[\d.]+),/g)].map((x) => parseFloat(x[1]));
         return setFill(m0, R.KNOBS[Math.min(3, Math.floor(Math.min(...xs) / 120))][1]);
       });
-      out.push(s.slice(pos, start), protect(textColours(seg, R.TEXT_ON)));
+      out.push(s.slice(pos, start), textColours(seg, R.TEXT_ON));
       pos = end;
     }
     out.push(s.slice(pos));
@@ -195,7 +235,10 @@ export function makeRecolour(R, own = OWN) {
 
   function paintKnob(seg, k, fillUnfilled = false) {
     seg = seg.replace(COLOUR(), (m0, g1, g2, g3, g4) => {
-      if (expand(g3) === "#000000") return g1 + "@000000" + g4;
+      const c = expand(g3);
+      if (c === "#000000") return g1 + "@000000" + g4;
+      const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
+      if (Math.max(r, g, b) - Math.min(r, g, b) > 12 && knownRole(R, c)) return m0;
       return g1 + "@" + R.KNOB_LINE[k].slice(1) + g4;
     });
     if (!fillUnfilled) return seg;
@@ -249,7 +292,7 @@ export function makeRecolour(R, own = OWN) {
       childSpans(seg).slice(0, 4).forEach(([a, b], i) => {
         const k = EP_LAYERS[i];
         const layer = i < 3
-          ? seg.slice(a, b).replace(/<polygon fill="#[0-9A-Fa-f]+"(?! id)[^>]*>/,
+          ? seg.slice(a, b).replace(/<polygon\b(?![^>]*\sid=)[^>]*>/,
               (t) => setFill(setFill(t, R.DARK_FILL), R.KNOB_LINE[k], "stroke"))
           : seg.slice(a, b);
         parts.push(seg.slice(p, a), i < 3 ? paintKnob(layer, k, true) : layer);
@@ -265,7 +308,7 @@ export function makeRecolour(R, own = OWN) {
 
   function bareTitles(s) {
     for (const [start, end] of groupSpans(s, '(?:values|titles)[^"]*').sort(cmpSpan).reverse())
-      s = s.slice(0, start) + protect(textColours(s.slice(start, end), R.BARE_TEXT)) + s.slice(end);
+      s = s.slice(0, start) + textColours(s.slice(start, end), R.BARE_TEXT) + s.slice(end);
     return s;
   }
 
@@ -279,7 +322,7 @@ export function makeRecolour(R, own = OWN) {
       for (const [start, end] of groupSpans(s, "valbox" + (k + 1))) {
         let seg = s.slice(start, end).replace(/<path\b[^>]*>/, (m0) => setFill(m0, R.KNOBS[k][1]));
         seg = seg.replace(/<text\b[^>]*>/g, (m0) => setFill(m0, R.TEXT_ON[k]));
-        s = s.slice(0, start) + protect(seg) + s.slice(end);
+        s = s.slice(0, start) + seg + s.slice(end);
       }
     }
     return bareTitles(s);
@@ -305,7 +348,7 @@ export function makeRecolour(R, own = OWN) {
         if (x >= 240 && x < 300) return setFill(m0, R.MIDI[1]);
         return m0;
       });
-      s = s.slice(0, start) + protect(seg) + s.slice(end);
+      s = s.slice(0, start) + seg + s.slice(end);
     }
     return s;
   }

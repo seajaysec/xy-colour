@@ -7,7 +7,7 @@
 <title>XY Colour</title>
 <link rel="stylesheet" href="/src/app/style.css">
 </head>
-<body>
+<body class="mode-simple">
 <header class="bar">
   <div class="brand">XY Colour</div>
   <button class="btn" id="connect-open">Connect your XY</button>
@@ -16,7 +16,8 @@
   <div class="sinks">
     <button class="btn hot" id="send" hidden>Send to XY</button>
     <button class="btn" id="restore" hidden>Restore originals</button>
-    <button class="btn hot" id="save-zip">Download zip</button>
+    <label class="btn" title="Replace the theme pack with a JSON file"><input type="file" id="open-files" accept=".json" hidden>Open pack</label>
+    <button class="btn" id="save-pack">Save pack</button>
   </div>
   <div class="progress" id="progress" hidden><div class="progress-fill" id="progress-fill"></div></div>
 </header>
@@ -40,7 +41,14 @@
 
   <main class="pane stage" aria-label="Screen">
     <div class="pane-body">
-      <div class="title"><h1 id="screen-name">No screen</h1><span id="screen-kind" class="caption"></span></div>
+      <div class="title">
+        <h1 id="screen-name">No screen</h1>
+        <span id="screen-kind" class="caption"></span>
+        <div class="mode" role="tablist" aria-label="Editor">
+          <button type="button" class="chip on" id="mode-simple" role="tab" aria-selected="true">Simple</button>
+          <button type="button" class="chip" id="mode-advanced" role="tab" aria-selected="false">Advanced</button>
+        </div>
+      </div>
       <div class="screen-wrap" id="screen-wrap"><div class="screen" id="screen"></div></div>
       <div class="controls" id="controls">
         <div class="encoders" id="encoders"></div>
@@ -69,6 +77,7 @@
         </div>
       </div>
       <div class="my-colours" id="my-colours"></div>
+      <div class="simple" id="simple"></div>
       <div class="tabs" role="tablist" aria-label="Edit">
         <button class="tab on" role="tab" data-tab="colours" aria-selected="true">Colours</button>
         <button class="tab" role="tab" data-tab="moving" aria-selected="false">Moving parts</button>
@@ -82,12 +91,11 @@
 
   <aside class="pane themes" aria-label="Themes">
     <div class="pane-head">
-      <div class="apply caption">A theme is a pack: click one to use it on every screen.</div>
+      <div class="apply caption">Click a theme to use it on every screen.</div>
     </div>
     <div class="pane-body" id="library"></div>
     <div class="pane-foot">
-      <label class="btn small"><input type="file" id="open-files" accept=".json,.gz" multiple hidden>Open themes</label>
-      <button class="btn small" id="save-pack">Save yours as a pack</button>
+      <p class="caption">Open pack and Save pack, in the bar, are one JSON file for every theme.</p>
     </div>
   </aside>
 </div>
@@ -110,7 +118,7 @@
   </div>
   <div class="terms">
     <p>For personal use on hardware you physically own. XY Colour does not condone piracy: use only files from a device you own. Your XY's screens are read into this browser, and nothing leaves this computer.</p>
-    <p>Provided as is, without warranty of any kind. Changing your XY's files may affect how it works. Only its screen files (content/display/*.svg) are ever written; every screen Send replaces is downloaded as a backup first, and Restore originals puts them back.</p>
+    <p>Provided as is, without warranty of any kind. Changing your XY's files may affect how it works. Only its screen files (content/display/*.svg) are ever written. This browser keeps a copy of each screen before Send replaces it, and Restore originals puts them back.</p>
   </div>
   <p class="caption fine">Supports open-xy today; open-field support is coming soon. Not affiliated with teenage engineering.</p>
 </dialog>

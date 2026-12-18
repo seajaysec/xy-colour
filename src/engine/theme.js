@@ -1,7 +1,8 @@
-import { fieldRoles, makeRecolour, groupSpans, check, toClassic, expand, classicTable, OWN_ALL } from "./stockmap.js";
+import { fieldRoles, makeRecolour, groupSpans, check, toClassic, expand, classicTable, OWN_ALL, registerPaintOrigins, roleColour } from "./stockmap.js";
+import { PRESETS } from "../presets/index.js";
 import { requireField, fieldTwinOf } from "./field.js";
 import { legibleTexts, boxOf } from "./legible.js";
-import { greyHex, mix, contrast, lightness, hex, isGreyish, oklab, fromOklab } from "./colour.js";
+import { greyHex, mix, contrast, lightness, isGreyish, oklab, fromOklab, knobAt } from "./colour.js";
 import { applyOverrides, elements, checkStrict } from "./svgdoc.js";
 
 export const KNOB_NAMES = ["knob 1", "knob 2", "knob 3", "knob 4"];
@@ -70,9 +71,11 @@ export function deriveRoles(theme) {
     SWATCH: { grey1: F[0][1], grey2: F[0][2], grey3: F[1][2], grey4: F[1][3],
               grey5: F[2][1], grey6: F[2][2], grey7: F[3][2], grey8: n(0xcd) },
     SWATCH_FOR: { "xy_palette.svg": { grey7: F[3][2] } },
+    FAMILIES: F,
     RAMP: [[0x00, n(0)], [0x19, F[0][0]], [0x32, F[0][1]], [0x4b, F[1][2]], [0x64, F[1][3]],
            [0x7d, F[2][1]], [0x96, F[2][2]], [0xaf, n(0xaf)], [0xcd, n(0xcd)], [0xff, n(0xff)]],
-    ACCENTS: { "#E5371B": F[3][2], "#CC1F00": F[3][1], "#3C6087": F[0][2] },
+    ACCENTS: { "#E5371B": F[3][2], "#E52817": F[3][2], "#F91400": F[3][2], "#FF00FF": F[3][2],
+               "#CC1F00": F[3][1], "#562F49": F[3][1], "#3C6087": F[0][2] },
     DARK_STROKES,
     DRUMLINE: { colour: n(0xcd), widen: 1.5 },
     MIDI: [BARE_TEXT[0], BARE_TEXT[1]],
@@ -90,15 +93,17 @@ function withSwatches(roles, theme) {
 const FAMILY = { blue: 0, brown: 1, red: 3 };
 const STOP = { off: 0, dark: 1, "": 2, light: 3, accent: 4 };
 export function paletteSwatches(theme, s) {
-  return s.replace(/(<rect id="([^"]+)"[^>]*fill=")(#[0-9A-Fa-f]+)"/g, (m0, pre, id, c) => {
+  const roles = deriveRoles(theme);
+  s = s.replace(/(<rect id="([^"]+)"[^>]*fill=")(#[0-9A-Fa-f]+)"/g, (m0, pre, id, c) => {
     const stem = id.replace(/(_0+\d+_|_\d+_)$/, "");
     const m = /^(off|dark|light|accent)?(blue|brown|red|grey|umber)\d?$/.exec(stem);
     if (!m) return m0;
     const [, p = "", fam] = m;
     const i = lightness(bgOf(theme)) >= 0.5 ? 4 - STOP[p] : STOP[p];
     if (fam in FAMILY) return pre + theme.knobs[FAMILY[fam]][i] + '"';
-    return pre + neutral(theme, hex(c)[0]) + '"';
+    return m0;
   });
+  return s.replace(/((?:fill|stroke)=")(#[0-9A-Fa-f]{6}|#[0-9A-Fa-f]{3})(")/g, (m0, a, c, z) => a + roleColour(roles, c, a.includes("stroke") ? "stroke" : "fill") + z);
 }
 
 export function recolourStock(name, text, theme, ctx = {}) {
@@ -116,13 +121,29 @@ export function recolourStock(name, text, theme, ctx = {}) {
     after = name === "palette.svg" ? paletteSwatches(theme, text) : recolour(name, darkCard(name, text, theme), {}, null);
   }
   if (theme.ramp && theme.base !== "field" && neutral(theme, 0) !== "#000000") after = fillDefaults(after, neutral(theme, 0));
-  if (name === "presetbrowser.svg" && theme.base !== "field" && theme.base !== "stock") after = dimGroup(after, "full", neutral(theme, 0), 0.6);
+  if (name === "presetbrowser.svg" && theme.base !== "field" && theme.base !== "stock") after = dimGroup(after, "full", neutral(theme, 0), 0.6, roles);
   if (theme.base !== "field" && theme.base !== "stock" && name !== "palette.svg") after = legibleTexts(text, after, legibleCandidates(theme), { ground: coversScreen(after) ? neutral(theme, 0) : "#000000" });
+  if (name === "eq.svg" && theme.base !== "field" && theme.base !== "stock") after = eqGround(after, theme);
   after = applyOverrides(after, ctx.tags?.[name], roles);
   after = applyOverrides(after, theme.overrides?.[name], roles);
   check(name, text, after);
   checkStrict(name, text, after);
   return after;
+}
+
+function eqGround(text, theme) {
+  const tile = neutral(theme, 0x28);
+  const line = neutral(theme, 0);
+  let s = text;
+  for (const id of ["backdrop", "floor", "legend"]) {
+    for (const [start, end] of groupSpans(s, id).sort((a, b) => b[0] - a[0])) {
+      const seg = s.slice(start, end)
+        .replace(/fill="#[0-9A-Fa-f]{3,6}"/gi, `fill="${tile}"`)
+        .replace(/stroke="#[0-9A-Fa-f]{3,6}"/gi, `stroke="${line}"`);
+      s = s.slice(0, start) + seg + s.slice(end);
+    }
+  }
+  return s;
 }
 
 const CARD = /<(?:path|rect)\b[^>]*?(?:d="M472,220H8|width="480"[^>]*height="220")[^>]*>/;
@@ -141,10 +162,15 @@ export function darkCard(name, text, theme) {
   return out;
 }
 
-function dimGroup(s, id, toward, by) {
+function dimGroup(s, id, toward, by, roles) {
   const els = elements(s), g = els.find((e) => e.id === id);
   if (!g) return s;
-  const part = s.slice(g.start, g.end).replace(/((?:fill|stroke)=")(#[0-9A-Fa-f]{6})(")/g, (m, a, c, z) => a + mix(c, toward, by) + z);
+  const part = s.slice(g.start, g.end).replace(/((?:fill|stroke)=")(#[0-9A-Fa-f]{6})(")/g, (m, a, c, z) => {
+    const cur = roleColour(roles, c);
+    const r = parseInt(expand(c).slice(1, 3), 16), gch = parseInt(expand(c).slice(3, 5), 16), b = parseInt(expand(c).slice(5, 7), 16);
+    if (Math.max(r, gch, b) - Math.min(r, gch, b) > 12 && cur.toUpperCase() === expand(c).toUpperCase()) return m;
+    return a + roleColour(roles, mix(c, toward, by)) + z;
+  });
   return s.slice(0, g.start) + part + s.slice(g.end);
 }
 export const turnedOver = (theme) => ({ ...theme, ramp: { bg: "#000000", mid: theme.ramp.mid, fg: theme.ramp.bg } });
@@ -189,6 +215,7 @@ export const isStock = (theme) => theme.base === "stock";
 export { expand, isGreyish };
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
+export const PALETTE_SLOTS = 16;
 const KEY = /^[#@][\w.:-]{1,200}$/;
 const SCREEN = /^[\w.-]{1,120}\.svg$/;
 const BAD = new Set(["__proto__", "constructor", "prototype"]);
@@ -233,12 +260,35 @@ export function cleanTheme(t) {
   for (const [screen, s] of Object.entries(t.screens ?? {})) {
     if (BAD.has(screen) || !SCREEN.test(screen) || !s || typeof s !== "object") throw new Error("bad screen colours");
     const one = {};
-    if (s.knobs != null) one.knobs = cleanTheme({ knobs: s.knobs }).knobs;
+    if (s.knobs != null) {
+      if (!Array.isArray(s.knobs) || s.knobs.length !== 4) throw new Error("bad screen colours");
+      const knobs = s.knobs.map((f) => (f == null ? null : cleanFamily(f)));
+      if (knobs.some(Boolean)) one.knobs = knobs;
+    }
     if ("ramp" in s) one.ramp = s.ramp == null ? null : cleanTheme({ knobs: t.knobs, ramp: s.ramp }).ramp;
+    if (typeof s.tint === "string" && HEX.test(s.tint)) one.tint = s.tint.toUpperCase();
     if (Object.keys(one).length) screens[screen] = one;
   }
+  const swaps = {};
+  for (const [screen, map] of Object.entries(t.swaps ?? {})) {
+    if (BAD.has(screen) || !SCREEN.test(screen) || !map || typeof map !== "object") continue;
+    const one = {};
+    for (const [from, to] of Object.entries(map)) if (HEX.test(from) && HEX.test(to)) one[from.toUpperCase()] = to.toUpperCase();
+    if (Object.keys(one).length) swaps[screen] = one;
+  }
+  let palette = null;
+  if (Array.isArray(t.palette)) {
+    const slots = Array(PALETTE_SLOTS).fill(null);
+    for (let i = 0; i < PALETTE_SLOTS && i < t.palette.length; i++) slots[i] = HEX.test(t.palette[i]) ? t.palette[i].toUpperCase() : null;
+    if (slots.some(Boolean)) palette = slots;
+  }
   return { name: String(t.name ?? "theme").slice(0, 60), ramp, knobs: t.knobs.map((f) => f.map((c) => c.toUpperCase())), overrides,
-           ...(swatches ? { swatches } : {}), ...(Object.keys(screens).length ? { screens } : {}) };
+           ...(swatches ? { swatches } : {}), ...(Object.keys(screens).length ? { screens } : {}),
+           ...(Object.keys(swaps).length ? { swaps } : {}), ...(palette ? { palette } : {}) };
+}
+function cleanFamily(f) {
+  if (!Array.isArray(f) || f.length !== 5 || !f.every((c) => HEX.test(c))) throw new Error("bad knob family");
+  return f.map((c) => c.toUpperCase());
 }
 export function cleanTags(tags) {
   const out = {};
@@ -252,3 +302,33 @@ export function cleanTags(tags) {
   }
   return { tags: out, count: n };
 }
+
+const ANCHORS = [0x00, 0x19, 0x32, 0x4b, 0x64, 0x7d, 0x96, 0xaf, 0xcd, 0xff];
+const nearestAnchor = (level) => ANCHORS.reduce((best, a) => Math.abs(a - level) < Math.abs(best - level) ? a : best);
+const origins = new Map();
+const near = [];
+const rememberOrigin = (colour, origin) => {
+  const c = String(colour).toUpperCase();
+  if (!/^#[0-9A-F]{6}$/.test(c) || origins.has(c)) return;
+  const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
+  if (Math.max(r, g, b) - Math.min(r, g, b) <= 12) return;
+  origins.set(c, origin);
+  near.push({ r, g, b, origin });
+};
+for (const preset of PRESETS) {
+  if (preset.base === "stock" || (!preset.knobs && preset.base !== "field")) continue;
+  let roles;
+  try { roles = deriveRoles(preset); } catch { continue; }
+  if (preset.ramp || preset.base === "field")
+    for (const [level, colour] of roles.RAMP ?? []) rememberOrigin(colour, { level });
+  (roles.FAMILIES ?? preset.knobs)?.forEach((family, k) => family.forEach((colour, i) => rememberOrigin(colour, { k, i })));
+  if (preset.ramp || preset.base === "field")
+    for (let level = 0; level < 256; level++) rememberOrigin(neutral(preset, level), { level: nearestAnchor(level) });
+  (roles.FAMILIES ?? preset.knobs)?.forEach((family, k) => {
+    for (let s = 0; s < 32; s++) {
+      const i = Math.max(0, Math.min(family.length - 1, Math.round((s / 32) * (family.length - 1))));
+      rememberOrigin(knobAt(family, s / 32), { k, i });
+    }
+  });
+}
+registerPaintOrigins(origins, near);

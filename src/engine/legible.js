@@ -1,5 +1,5 @@
 import { elements } from "./svgdoc.js";
-import { contrast, oklab, fromOklab } from "./colour.js";
+import { contrast, oklab } from "./colour.js";
 import { expand } from "./stockmap.js";
 
 const attr = (tag, a) => new RegExp(`\\s${a}="([^"]*)"`).exec(tag)?.[1] ?? null;
@@ -116,24 +116,6 @@ export function pairs(text, ground) {
 
 const needs = (size) => (size <= 12 ? 7 : 4.5);
 
-export function reach(c, under, want = 4.5) {
-  const [L, a, b] = oklab(c);
-  const at = (l) => { const f = Math.max(0, 1 - Math.abs(l - 0.6) * 0.8); return fromOklab([l, a * f, b * f]); };
-  let best = null;
-  for (const goal of [Math.max(want, 9), want]) {
-    for (const dir of [1, -1]) {
-      for (let step = 1; step <= 50; step++) {
-        const l = L + dir * step * 0.02;
-        if (l < 0 || l > 1) break;
-        const x = at(l);
-        if (contrast(x, under) >= goal) { if (!best || step < best[1]) best = [x, step]; break; }
-      }
-    }
-    if (best) return best[0];
-  }
-  return null;
-}
-
 export function legibleTexts(before, after, candidates, { ground = "#000000", groundBefore = "#000000", keep = null, underOf = null, hints = false } = {}) {
   const was = pairs(before, groundBefore).out;
   const { out, els } = pairs(after, ground);
@@ -147,8 +129,6 @@ export function legibleTexts(before, after, candidates, { ground = "#000000", gr
     if (!old || contrast(old[0], old[1]) < (hints ? 1.6 : 3) || score(fill) >= want) continue;
     const grey = (() => { const [, a, b] = oklab(old[0]); return Math.hypot(a, b) < 0.02; })();
     if (grey) { const c = candidates.find((x) => score(x) >= Math.max(want, 7)); if (c) { fixes.push([i, c]); continue; } }
-    const own = reach(fill, under, want);
-    if (own && score(own) >= want) { fixes.push([i, own]); continue; }
     let best = null, bestC = 0;
     for (const c of candidates) { const k = score(c); if (k >= want) { best = c; bestC = k; break; } if (k > bestC) { best = c; bestC = k; } }
     if (bestC < want) for (const c of ["#000000", "#FFFFFF"]) { const k = score(c); if (k > bestC) { best = c; bestC = k; } }
@@ -180,9 +160,8 @@ export function legibleAcross(source, out, drawn, candidates, ground = "#000000"
     const unders = [...new Set(seen.map(([, u]) => u))], want = needs(seen[0][2]);
     const score = (c) => Math.min(...unders.map((u) => contrast(c, u)));
     if (score(fileFill) >= want) continue;
-    const worst = unders.reduce((w, u) => (contrast(fileFill, u) < contrast(fileFill, w) ? u : w), unders[0]);
-    let c = reach(fileFill, worst, want);
-    if (!c || score(c) < want) { c = null; let best = score(fileFill); for (const x of [...candidates, "#000000", "#FFFFFF"]) { const k = score(x); if (k > best) { best = k; c = x; } } }
+    let c = null, best = score(fileFill);
+    for (const x of [...candidates, "#000000", "#FFFFFF"]) { const k = score(x); if (k > best) { best = k; c = x; } }
     if (c) picks.set(id, c);
   }
   if (!picks.size) return out;

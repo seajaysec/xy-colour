@@ -1,7 +1,7 @@
 import { PRESETS, currentId } from "../presets/index.js";
-import { recolourStock, deriveRoles, neutral, cleanTheme, cleanTags, cleanOverride } from "../engine/theme.js";
+import { recolourStock, deriveRoles, neutral, cleanTheme, cleanTags, cleanOverride, PALETTE_SLOTS } from "../engine/theme.js";
 import { universal, SKIP, classicTable, OWN_ALL, shape, sameShape } from "../engine/stockmap.js";
-import { fieldColours, fieldFamilies } from "../engine/field.js";
+import { fieldColours, fieldFamilies, readFieldColours, setFieldColours } from "../engine/field.js";
 import FIELD_ENGINES from "../../vendor/open-xy/field-engines.json";
 import { stockOwnership, ownerOf } from "../engine/ownership.js";
 import { elements, keyOf, find, checkStrict, attr } from "../engine/svgdoc.js";
@@ -13,13 +13,14 @@ import { compile } from "../engine/probe.js";
 import STOCK_NAMES from "../../vendor/open-xy/stock-display.json";
 import MACHINES from "../../vendor/open-xy/machines.json";
 import * as store from "./store.js";
-import { zip, download } from "./zip.js";
+import { download } from "./zip.js";
 import * as device from "./device.js";
 import * as Kit from "./kit.js";
 import { Live, DotLive, FakeLive, RigLive, snapshot, states } from "./live.js";
 import { fieldRecipes, FIELD_RIGS, FIELD_CONTROLS } from "../engine/field-motion.js";
 import { MotionPlayer } from "../engine/fieldmotion.js";
 import { loadPicture, themeFromPicture } from "./picture.js";
+import { greyscalePaints, tintGreys, tintColor } from "../engine/grey.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null)); return n; };
@@ -37,10 +38,19 @@ const S = {
   picks: {},
   tags: {},
   screen: null, selected: null,
+  look: "multi",
+  tint: "#3C7FA0",
+  sim: null,
+  detail: null,
+  paint: null,
+  paintKey: null,
+  slot: null,
+  custom: Array(PALETTE_SLOTS).fill(null),
   kit: null,
   chosen: new Set(),
   scope: "all", filter: "all", search: "", show: "xy",
   collapsed: new Set(),
+  mode: "simple",
 };
 const connected = () => S.xy.size > 0;
 let kitFailed = false;
@@ -80,7 +90,8 @@ document.addEventListener("keydown", (e) => {
 const machineOf = (name) => S.kit?.byFile.get(name) ?? null;
 const template = () => S.kit?.screenTemplate ?? '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
 const kindOf = (name) => STOCK.has(name) ? "stock" : name.startsWith("field") && !MACHINE.has(name) ? "meadow" : (MACHINE.has(name) || machineOf(name)) ? "machine" : "other";
-const themeable = (name) => name.endsWith(".svg") && ((kindOf(name) === "stock" && !SKIP.test(name)) || kindOf(name) === "machine" || (kindOf(name) === "meadow" && S.xy.has(name)));
+const held = (name) => S.sim ? S.sim.has(name) : S.xy.has(name);
+const themeable = (name) => name.endsWith(".svg") && ((kindOf(name) === "stock" && !SKIP.test(name)) || kindOf(name) === "machine" || (kindOf(name) === "meadow" && held(name)));
 const cleanCache = new Map();
 function cleanMachine(name) {
   const m = machineOf(name), dev = S.xy.get(name);
@@ -92,11 +103,12 @@ function cleanMachine(name) {
   }
   return cleanCache.get(key);
 }
-const srcOf = (name) => cleanMachine(name) ?? S.xy.get(name) ?? (machineOf(name) ? Kit.composed(S.kit, machineOf(name)) : null);
+const srcOf = (name) => S.sim?.get(name) ?? cleanMachine(name) ?? S.xy.get(name) ?? (machineOf(name) ? Kit.composed(S.kit, machineOf(name)) : null);
 const recolouredOnXY = () => new Map([...S.xy.keys()].flatMap((n) => { const c = cleanMachine(n); return c ? [[n, c]] : []; }));
 const FIELD_TITLES = new Map(FIELD_ENGINES.map((e) => [e.id + ".svg", e.title]));
 const fieldEngineName = (n) => FIELD_TITLES.get(n) ?? "Field " + n.replace(/^field/, "").replace(/\.svg$/, "");
-const titleOf = (name) => machineOf(name)?.name ?? (kindOf(name) === "meadow" ? fieldEngineName(name) : name.replace(/\.svg$/, "").replace(/_/g, " "));
+const titleOf = (name) => name.startsWith("fd-") ? "Field " + name.slice(3).replace(/\.svg$/, "").replace(/_/g, " ")
+  : machineOf(name)?.name ?? (kindOf(name) === "meadow" ? fieldEngineName(name) : name.replace(/\.svg$/, "").replace(/_/g, " "));
 const kindLabel = (name) => {
   const k = kindOf(name), m = machineOf(name);
   if (k === "stock") return "XY screen";
@@ -122,7 +134,7 @@ function screens() {
     { key: "players", label: "Community players", names: of((m) => m.origin !== "official" && m.kind === "player") },
   ];
   const known = new Set(kit.map(([f]) => f));
-  const own = [...S.xy.keys()].filter(themeable);
+  const own = [...(S.sim ?? S.xy).keys()].filter(themeable);
   const other = own.filter((n) => kindOf(n) === "machine" && !known.has(n)).sort(byTitle);
   if (other.length) out.push({ key: "other", label: "Other machines on your XY", names: other });
   const stock = own.filter((n) => kindOf(n) === "stock");
@@ -130,14 +142,19 @@ function screens() {
   for (const [label, what, re] of XY_GROUPS) {
     const names = stock.filter((n) => !placed.has(n) && re.test(n)).sort(byTitle);
     names.forEach((n) => placed.add(n));
-    out.push({ key: "xy-" + what, label, what, names, stub: !connected() && "xy" });
+    out.push({ key: "xy-" + what, label, what, names, stub: !connected() && !S.sim && "xy" });
   }
   const field = own.filter((n) => kindOf(n) === "meadow").sort(byTitle);
   if (field.length) out.push({ key: "field", label: "OP-1 Field engines", names: field });
+  if (S.sim) {
+    const placed = new Set(out.flatMap((g) => g.names));
+    const more = [...S.sim.keys()].filter((n) => n.endsWith(".svg") && !placed.has(n) && !SKIP.test(n)).sort(byTitle);
+    if (more.length) out.push({ key: "field-files", label: "Field screens", names: more });
+  }
   return onlyXY ? out.filter((g) => g.names.length) : out;
 }
 const listed = () => screens().flatMap((g) => g.names);
-const hasFieldEngines = () => [...S.xy.keys()].some((n) => kindOf(n) === "meadow");
+const hasFieldEngines = () => [...(S.sim ?? S.xy).keys()].some((n) => kindOf(n) === "meadow");
 let recipesNow = null;
 function fieldMachine(name) {
   const id = name.replace(/\.svg$/, ""), r = kindOf(name) === "meadow" && recipesNow?.[id];
@@ -158,7 +175,32 @@ function codeDrawnOf(name) {
 function themeFor(name) {
   const base = themeById(S.global), here = base.screens?.[name];
   if (!here) return base;
-  return { ...base, knobs: here.knobs ?? base.knobs, ...("ramp" in here ? { ramp: here.ramp } : {}) };
+  const knobs = mixKnobs(base, here.knobs);
+  if (knobs === base.knobs && !("ramp" in here)) return base;
+  return { ...base, knobs, ...("ramp" in here ? { ramp: here.ramp } : {}) };
+}
+function mixKnobs(base, local) {
+  if (!Array.isArray(local) || !base.knobs) return base.knobs;
+  const fams = familiesOf(base);
+  const knobs = [0, 1, 2, 3].map((i) => local[i] ?? fams[i]);
+  return knobs.every((f, i) => f === fams[i]) ? base.knobs : knobs;
+}
+function screenTint(name) {
+  const c = name && themeById(S.global)?.screens?.[name]?.tint;
+  return typeof c === "string" && /^#[0-9A-Fa-f]{6}$/.test(c) ? c.toUpperCase() : (S.tint || "#3C7FA0");
+}
+function tintPack(c) {
+  return { id: "tint", base: "look", ramp: { bg: tintColor(c, 0), mid: c.toUpperCase(), fg: tintColor(c, 0xcd) } };
+}
+function shownTheme(name) {
+  if (S.mode !== "advanced" && S.look === "original") return { id: "original", base: "stock" };
+  if (S.mode !== "advanced" && S.look === "grey") return { id: "grey", base: "stock" };
+  if (S.mode !== "advanced" && S.look === "tint") return tintPack(screenTint(name));
+  const t = themeFor(name);
+  if (S.mode === "advanced" || !t.swatches) return t;
+  const copy = { ...t };
+  delete copy.swatches;
+  return copy;
 }
 const MEADOW_FAMILIES = () => [["#0D1B25", "#2A4160", "#3A5E85", "#4B7CA7", "#CFE0F2"], ["#2B241F", "#5A4127", "#8C673E", "#AF8B5B", "#F0DFC4"], ["#1D242A", "#363C41", "#8A8E82", "#CED1C3", "#F4F5EE"], ["#321B28", "#9D160F", "#E72A19", "#FF5A3A", "#FFD6C8"]];
 function familiesOf(t) {
@@ -177,7 +219,11 @@ function editable() {
   const copy = { id: newId(), user: true, group: "Mine", name: t.port ? `${titleOf(S.screen)} · Meadow` : t.name + "*",
                  ramp: t.knobs ? structuredClone(t.ramp) : { bg: "#000000", mid: null, fg: "#CED1C3" },
                  knobs: structuredClone(familiesOf(t)), overrides: structuredClone(t.overrides ?? {}),
-                 ...(t.swatches ? { swatches: { ...t.swatches } } : {}), ...(t.screens ? { screens: structuredClone(t.screens) } : {}) };
+                 ...(t.swatches ? { swatches: { ...t.swatches } } : {}), ...(t.screens ? { screens: structuredClone(t.screens) } : {}),
+                 ...(t.swaps ? { swaps: structuredClone(t.swaps) } : {}) };
+  const slots = palette16(S.custom);
+  if (slots.some(Boolean)) copy.palette = slots;
+  else if (t.palette) copy.palette = palette16(t.palette);
   S.themes.unshift(copy);
   S.global = copy.id; S.picks = {};
   if (t.port) portThemes.delete(t.machine);
@@ -260,30 +306,57 @@ const cache = new Map(), failed = new Set();
 const fieldFamiliesNow = () => fieldColours();
 const ctxFor = (name) => ({ tags: S.tags });
 const usable = () => true;
-function render(name, theme, quick = false) {
+const greyCache = new Map();
+function asGrey(name, src) {
+  const key = name + "\u0000" + src.length;
+  if (!greyCache.has(key)) greyCache.set(key, greyscalePaints(src));
+  return greyCache.get(key);
+}
+function render(name, theme, quick = false, own = false) {
   const m = machineOf(name), probed = m ? Kit.probedNow(m) : null;
+  const look = own || S.mode === "advanced" ? "multi" : (S.look || "multi");
   const module = !quick && m && probed && m.preview?.wasm && !m.preview.dot ? compiled.get(m.id) : null;
   if (!quick && m && probed && m.preview?.wasm && !m.preview.dot && !module) moduleOf(m).then(() => { cache.clear(); if (S.screen === name) drawStage(); }).catch(() => {});
-  const key = [name, JSON.stringify(theme), JSON.stringify(S.tags[name] ?? {}), probed ? 1 : 0, module ? 1 : 0].join("\u0000");
+  const tint = look === "tint" ? screenTint(name) : "";
+  const key = [name, look, tint, own ? 1 : 0, JSON.stringify(theme), own ? "" : JSON.stringify(themeById(S.global)?.swaps?.[name] ?? {}), JSON.stringify(S.tags[name] ?? {}), probed ? 1 : 0, module ? 1 : 0].join("\u0000");
   if (cache.has(key)) return cache.get(key);
   const src = srcOf(name);
   let out = src;
   try {
-    if (theme.base === "stock" || !usable(theme)) out = src;
+    if (!src) out = src;
+    else if (look === "original") out = src;
+    else if (look === "grey") out = asGrey(name, src);
+    else if (look === "tint") out = tintGreys(src, tint || "#3C7FA0");
+    else if (theme.base === "stock" || !usable(theme)) out = src;
     else if (kindOf(name) === "meadow") out = recolourFieldEngine(name, src, theme, ctxFor(name));
     else if (kindOf(name) === "machine") out = recolourMachine(name, src, m, probed, theme, { ...ctxFor(name), drawn: module ? (svg) => drawnStates(m, module, svg) : null });
     else out = recolourStock(name, src, theme, ctxFor(name));
-    failed.delete(name + theme.id);
-  } catch (e) { console.error(name, e); failed.add(name + theme.id); }
+    failed.delete(name + (theme?.id ?? look));
+    if (!own) out = applySwaps(name, out);
+  } catch (e) { console.error(name, e); failed.add(name + (theme?.id ?? look)); }
   if (cache.size > 800) cache.clear();
   cache.set(key, out);
   return out;
+}
+function expandHex(m) {
+  let h = m.slice(1);
+  if (h.length === 3) h = [...h].map((c) => c + c).join("");
+  return /^[0-9A-Fa-f]{6}$/.test(h) ? "#" + h.toUpperCase() : null;
+}
+function applySwaps(name, text) {
+  const map = themeById(S.global)?.swaps?.[name];
+  if (!map || !text) return text;
+  return text.replace(/#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})\b/g, (m) => { const hex = expandHex(m); return hex && map[hex] ? map[hex] : m; });
 }
 
 const SHADOW = `:host{display:block} svg{display:block;width:100%;height:auto;background:#000}
 .xyc-pulse{animation:xyc .7s ease-in-out infinite alternate} @keyframes xyc{to{opacity:.12}}
 .xyc-sel{outline:2px solid #d4ff3a;outline-offset:1px}`;
-function draw(host, text) {
+function groundOf(theme) {
+  if (!theme || theme.base === "stock" || !theme.ramp?.bg) return "#000000";
+  return theme.ramp.bg;
+}
+function draw(host, text, ground = "#000000") {
   const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
   const doc = new DOMParser().parseFromString(text, "image/svg+xml");
   const svg = doc.documentElement;
@@ -291,7 +364,8 @@ function draw(host, text) {
     bad.replaceWith(doc.createElementNS("http://www.w3.org/2000/svg", "g"));
   for (const n of [svg, ...svg.querySelectorAll("*")])
     for (const a of [...n.attributes]) if (/^on/i.test(a.name) || /script\s*:/i.test(a.value.replace(/[\s\0&#;]/g, "")) || (/href$/i.test(a.name) && !a.value.startsWith("#"))) n.removeAttribute(a.name);
-  root.replaceChildren(el("style", { textContent: SHADOW }), document.importNode(svg, true));
+  const bg = /^#[0-9A-Fa-f]{6}$/.test(ground || "") ? ground : "#000000";
+  root.replaceChildren(el("style", { textContent: SHADOW.replace("background:#000", `background:${bg}`) }), document.importNode(svg, true));
   return root.querySelector("svg");
 }
 const modules = new Map(), snaps = new Map(), compiled = new Map();
@@ -304,62 +378,190 @@ function drawnStates(m, module, svg) {
 const moduleOf = (m) => { if (!modules.has(m.id)) modules.set(m.id, compile(m).then((x) => { compiled.set(m.id, x); return x; })); return modules.get(m.id); };
 async function still(host, name, theme) {
   if (running.has(host)) return;
-  const text = render(name, theme, true), m = machineOf(name);
-  if (!m?.preview?.wasm || !Kit.probedNow(m)) return draw(host, text);
+  const gen = (host._gen = (host._gen || 0) + 1);
+  const text = render(name, theme, true), m = machineOf(name), ground = groundOf(theme);
+  if (!m?.preview?.wasm || !Kit.probedNow(m)) { if (host._gen === gen) draw(host, text, ground); return; }
   try {
     if (!snaps.has(text)) { snaps.set(text, snapshot(m, await moduleOf(m), text, template())); if (snaps.size > 300) snaps.clear(); }
-    if (running.has(host)) return;
-    draw(host, snaps.get(text));
-  } catch { draw(host, text); }
+    if (running.has(host) || host._gen !== gen) return;
+    draw(host, snaps.get(text), ground);
+  } catch { if (host._gen === gen) draw(host, text, ground); }
 }
 const lazy = new IntersectionObserver((entries) => {
   for (const e of entries) if (e.isIntersecting) { lazy.unobserve(e.target); e.target._draw?.(); }
 }, { rootMargin: "200px" });
 
+const TICK_MS = 100;
+const ENGINE_CAP = 32;
+const BOOT_AT_ONCE = 4;
+const engines = new Map();
 const running = new Map();
+const waiting = new Set();
+let motionFrame = 0, thumbTimer = null, pumping = false;
 const moving = new IntersectionObserver((entries) => {
   for (const e of entries) e.isIntersecting ? startThumb(e.target) : stopThumb(e.target);
 }, { rootMargin: "0px" });
-async function startThumb(pic) {
-  const a = pic._anim; if (!a || running.has(pic) || running.size >= 40) return;
-  const { name, theme } = a, m = machineOf(name), text = render(name, theme, true);
-  const st = { params: Object.assign(Array(8).fill(0x3fffffff), m?.preview?.defaults ?? fieldMachine(name)?.preview?.defaults ?? []), shift: 0, note: 0 };
-  const slot = { live: null, st, base: [...st.params], f: Math.floor(Math.random() * 400) };
-  running.set(pic, slot);
+function phaseOf(name) {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 33 + name.charCodeAt(i)) >>> 0;
+  return h % 90;
+}
+function inView(pic) {
+  if (!pic.isConnected) return false;
+  const r = pic.getBoundingClientRect();
+  return r.width > 0 && r.bottom > -20 && r.top < innerHeight + 20;
+}
+function wasmMachine(name) {
+  const m = machineOf(name);
+  return m?.preview?.wasm ? m : null;
+}
+function paintKey(name, theme, own = false) {
+  return (own ? "1" : "0") + "\u0000" + JSON.stringify(theme) + "\u0000" + (own ? "" : JSON.stringify(themeById(S.global)?.swaps?.[name] ?? {}));
+}
+function showStill(pic) {
+  const a = pic._anim; if (!a) return;
+  try { draw(pic, render(a.name, a.theme, true, !!a.own), groundOf(a.theme)); } catch {  }
+}
+function attachPic(eng, pic) {
+  const a = pic._anim; if (!eng.live || !a || !pic.isConnected) return;
+  const theme = a.theme, text = render(a.name, theme, true, !!a.own);
+  if (!text) return;
+  if (pic._svg) eng.live.detach?.(pic._svg);
+  const svg = draw(pic, text, groundOf(theme));
+  if (!svg) return;
+  eng.live.attach(svg, text);
+  pic._svg = svg; pic._key = paintKey(a.name, theme, !!a.own);
+}
+function mountAll(eng) {
+  for (const pic of [...eng.pics]) if (pic.isConnected) attachPic(eng, pic);
+  thumbTimer ??= setInterval(tickThumbs, TICK_MS);
+}
+async function bootEngine(eng) {
+  if (engines.get(eng.name) !== eng || eng.live) return;
+  const sample = eng.pics.values().next().value;
+  const theme = sample?._anim?.theme;
+  if (!theme) return;
+  const name = eng.name, m = machineOf(name);
   try {
-    let live;
-    const svg = draw(pic, text);
-    if (m?.preview?.wasm && (m.preview.dot || Kit.probedNow(m))) {
+    if (wasmMachine(name)) {
       const module = await moduleOf(m);
-      if (running.get(pic) !== slot) return;
-      live = m.preview.dot ? new DotLive(m, module, st) : new Live(m, module, template(), st);
-      live.attach(svg, text);
+      if (engines.get(name) !== eng || eng.live) return;
+      eng.live = m.preview.dot ? new DotLive(m, module, eng.st, { driven: true }) : new Live(m, module, template(), eng.st, { driven: true });
     } else if (fieldMachine(name)) {
       const fm = fieldMachine(name);
-      live = new Live(fm, null, template(), st, { player: new MotionPlayer(fm.preview.motion, fm.preview.graphics) });
-      live.attach(svg, text);
+      eng.live = new Live(fm, null, template(), eng.st, { player: new MotionPlayer(fm.preview.motion, fm.preview.graphics), driven: true });
     } else if (kindOf(name) === "meadow" && FIELD_RIGS[name.replace(/\.svg$/, "")]) {
-      live = new RigLive(name.replace(/\.svg$/, ""), FIELD_RIGS[name.replace(/\.svg$/, "")], st); live.attach(svg);
+      eng.live = new RigLive(name.replace(/\.svg$/, ""), FIELD_RIGS[name.replace(/\.svg$/, "")], eng.st, { driven: true });
     } else {
-      live = new FakeLive(ownershipFor(name, theme), st, { header: kindOf(name) !== "meadow" }); live.attach(svg);
+      eng.live = new FakeLive(ownershipFor(name, theme), eng.st, { header: kindOf(name) !== "meadow", driven: true });
     }
-    live.running = false; cancelAnimationFrame(live.raf);
-    slot.live = live;
-    thumbTimer ??= setInterval(tickThumbs, 66);
-  } catch (e) { console.warn("moving picture off:", name, e.message); running.delete(pic); still(pic, name, theme); }
+    mountAll(eng);
+  } catch (e) {
+    console.warn("moving picture off:", name, e.message);
+    for (const pic of [...eng.pics]) { stopThumb(pic); still(pic, name, pic._anim?.theme); }
+  }
 }
-function stopThumb(pic) { const s = running.get(pic); if (!s) return; running.delete(pic); s.live?.stop?.(); if (!running.size) { clearInterval(thumbTimer); thumbTimer = null; } }
-let thumbTimer = null;
+let bootsRunning = 0;
+const bootQueue = [];
+function pumpBoots() {
+  while (bootsRunning < BOOT_AT_ONCE && bootQueue.length) {
+    const run = bootQueue.shift();
+    bootsRunning++;
+    run().finally(() => { bootsRunning--; pumpBoots(); });
+  }
+}
+function queueBoot(eng) {
+  if (eng.live || eng.booting) return;
+  eng.booting = true;
+  const pending = moduleOf(machineOf(eng.name));
+  bootQueue.push(async () => {
+    try {
+      await pending;
+      await bootEngine(eng);
+    } catch (e) {
+      console.warn("moving picture off:", eng.name, e.message);
+      for (const pic of [...eng.pics]) { const theme = pic._anim?.theme; stopThumb(pic); if (theme) still(pic, eng.name, theme); }
+    } finally { eng.booting = false; }
+  });
+  pumpBoots();
+}
+function makeEngine(name) {
+  const m = machineOf(name);
+  const params = Object.assign(Array(8).fill(0x3fffffff), m?.preview?.defaults ?? fieldMachine(name)?.preview?.defaults ?? []);
+  return { name, live: null, st: { params, shift: 0, note: 0 }, phase: phaseOf(name), pics: new Set(), started: false };
+}
+function startThumb(pic) {
+  const a = pic._anim; if (!a || running.has(pic)) return;
+  if (!srcOf(a.name)) return;
+  const { name } = a;
+  let eng = engines.get(name);
+  if (!eng && engines.size >= ENGINE_CAP) { waiting.add(pic); showStill(pic); return; }
+  if (!eng) { eng = makeEngine(name); engines.set(name, eng); }
+  if (eng.idle) { cancelAnimationFrame(eng.idle); eng.idle = 0; }
+  waiting.delete(pic);
+  eng.pics.add(pic);
+  running.set(pic, eng);
+  if (eng.live) { attachPic(eng, pic); return; }
+  if (!eng.started) {
+    eng.started = true;
+    if (wasmMachine(name)) { showStill(pic); queueBoot(eng); }
+    else bootEngine(eng);
+  } else showStill(pic);
+}
+function retintThumb(pic) {
+  const eng = running.get(pic), a = pic._anim;
+  if (!eng || !a) return;
+  const key = paintKey(a.name, a.theme, !!a.own);
+  if (pic._key === key) return;
+  if (!eng.live) { showStill(pic); pic._key = key; return; }
+  try { attachPic(eng, pic); }
+  catch (e) { console.warn("retint:", a.name, e.message); stopThumb(pic); startThumb(pic); }
+}
+function stopThumb(pic) {
+  waiting.delete(pic);
+  const eng = running.get(pic);
+  if (!eng) return;
+  running.delete(pic);
+  eng.pics.delete(pic);
+  if (pic._svg) eng.live?.detach?.(pic._svg);
+  pic._svg = null; pic._key = "";
+  if (!eng.pics.size) {
+    cancelAnimationFrame(eng.idle);
+    eng.idle = requestAnimationFrame(() => {
+      if (eng.pics.size || engines.get(eng.name) !== eng) return;
+      engines.delete(eng.name);
+      eng.live?.stop?.();
+      eng.live = null;
+      if (!engines.size && !bootQueue.length) { clearInterval(thumbTimer); thumbTimer = null; }
+      pumpWaiting();
+    });
+  }
+}
+function pumpWaiting() {
+  if (pumping) return;
+  pumping = true;
+  try {
+    for (const pic of [...waiting]) {
+      if (!pic.isConnected || !inView(pic)) { waiting.delete(pic); continue; }
+      const name = pic._anim?.name;
+      if (!name) { waiting.delete(pic); continue; }
+      if (!engines.has(name) && engines.size >= ENGINE_CAP) break;
+      waiting.delete(pic);
+      startThumb(pic);
+    }
+  } finally { pumping = false; }
+}
 function tickThumbs() {
-  for (const [pic, s] of running) {
-    if (!pic.isConnected) { stopThumb(pic); continue; }
-    if (!s.live) continue;
-    s.f++;
-    s.st.params = [...s.base];
-    for (let k = 0; k < 4; k++) s.st.params[k] = Math.round(0x7fffffff * (0.5 - 0.5 * Math.cos((s.f / 90 + k / 4) * 2 * Math.PI)));
-    const was = s.st.note; s.st.note = s.f % 30 < 12 ? 1 : 0;
-    if (s.st.note && !was) s.st.serial = ((s.st.serial ?? 0) + 2) >>> 0;
-    try { s.live.tick(); if (s.live.tick && s.live.views) s.live.tick(); } catch { stopThumb(pic); }
+  motionFrame++;
+  for (const eng of [...engines.values()]) {
+    for (const pic of [...eng.pics]) if (!pic.isConnected) stopThumb(pic);
+    if (!eng.live || !eng.pics.size) continue;
+    const f = motionFrame + eng.phase;
+    for (let k = 0; k < 4; k++) eng.st.params[k] = Math.round(0x7fffffff * (0.5 - 0.5 * Math.cos((f / 90 + k / 4) * 2 * Math.PI)));
+    const was = eng.st.note;
+    eng.st.note = f % 30 < 12 ? 1 : 0;
+    if (eng.st.note && !was) eng.st.serial = ((eng.st.serial ?? 0) + 2) >>> 0;
+    try { eng.live.tick(); } catch { for (const pic of [...eng.pics]) stopThumb(pic); }
   }
 }
 
@@ -394,14 +596,25 @@ function stateFor(name) {
 function drawStage({ panels = true } = {}) {
   live?.stop(); live = null;
   drawSpread();
+  if (S.mode !== "advanced") {
+    const pack = themeById(S.global);
+    $("screen-name").textContent = pack?.name || "Theme";
+    $("screen-kind").textContent = "";
+    $("encoders").replaceChildren();
+    $("shift").hidden = $("note").hidden = $("repeat").hidden = true;
+    if (panels) { drawSimple(); if (S.screen) offerMeadowVersion(machineOf(S.screen)); }
+    else repaintGallery();
+    retargetThemePreviews();
+    return;
+  }
   const name = S.screen;
   if (!name) {
     $("screen").replaceChildren(); $("screen-name").textContent = "No screens yet"; $("screen-kind").textContent = "";
-    $("encoders").replaceChildren(); $("palette-editor").replaceChildren(); $("inspect").replaceChildren(); $("shift").hidden = $("note").hidden = true;
+    $("encoders").replaceChildren(); $("palette-editor").replaceChildren(); $("inspect").replaceChildren(); $("simple").replaceChildren(); $("shift").hidden = $("note").hidden = true;
     return;
   }
   const theme = themeFor(name), text = render(name, theme);
-  const svg = draw($("screen"), text);
+  const svg = draw($("screen"), text, groundOf(theme));
   stageEls = [svg, ...svg.querySelectorAll("*")];
   stageOwn = ownershipFor(name, theme);
   $("screen-name").textContent = titleOf(name);
@@ -436,7 +649,11 @@ function drawStage({ panels = true } = {}) {
   $("guess").classList.toggle("on", showGuess); $("guess").setAttribute("aria-pressed", String(showGuess));
   if (showGuess && GUESSES[name] && usable(theme) && theme.base !== "stock") drawGuess(svg, name, theme);
   drawEncoders();
-  if (panels) { drawPalette(); drawMoving(); drawInspect(); showTab(tab); offerMeadowVersion(m); }
+  if (panels) {
+    if (S.mode === "advanced") { drawPalette(); drawMoving(); drawInspect(); showTab(tab); }
+    else drawSimple();
+    offerMeadowVersion(m);
+  }
 }
 const GUESSES = { "sampler.svg": [28, 212], "sample_editor.svg": [40, 190], "sample_slicer.svg": [40, 190] };
 let showGuess = false;
@@ -460,12 +677,14 @@ function drawGuess(svg, name, theme) {
 $("guess").onclick = () => { showGuess = !showGuess; drawStage(); };
 
 function pulse(k, ids = null) {
+  if (S.mode !== "advanced") { for (const n of stageEls) n.classList.remove("xyc-pulse"); return; }
   for (const n of stageEls) n.classList.remove("xyc-pulse");
   if (k == null && !ids) return;
   const want = ids && new Set(ids);
   stageOwn.forEach((e, i) => { if ((want ? want.has(e.id) : e.knob === k) && stageEls[i]) stageEls[i].classList.add("xyc-pulse"); });
 }
 $("screen").addEventListener("click", (ev) => {
+  if (S.mode !== "advanced") return;
   let i = -1;
   for (const n of ev.composedPath()) { i = stageEls.indexOf(n); if (i > 0) break; }
   S.selected = i > 0 ? i : null;
@@ -608,9 +827,11 @@ function commitInPlace() {
   const h = $("palette-editor").querySelector("h2"); if (h && S.screen) h.textContent = `Colours · ${themeFor(S.screen).name}`;
   behind = true;
 }
-for (const id of ["palette-editor", "moving", "inspect"]) $(id).addEventListener("focusout", () => setTimeout(() => {
-  if (!behind || ["palette-editor", "moving", "inspect"].some((p) => $(p).contains(document.activeElement))) return;
-  behind = false; drawPalette(); drawMoving(); drawInspect();
+for (const id of ["palette-editor", "moving", "inspect", "simple"]) $(id).addEventListener("focusout", () => setTimeout(() => {
+  if (!behind || ["palette-editor", "moving", "inspect", "simple"].some((p) => $(p).contains(document.activeElement))) return;
+  behind = false;
+  if (S.mode === "advanced") { drawPalette(); drawMoving(); drawInspect(); }
+  else drawSimple();
   if (!$("name-bar").contains(document.activeElement)) focusName();
 }, 0));
 function colourInput(value, apply, title) {
@@ -901,6 +1122,595 @@ function roleOf(tag, attrName, shownColour, knob, t) {
 }
 
 const shadesOf = (c) => [mix(c, "#000000", 0.72), mix(c, "#000000", 0.38), c.toUpperCase(), mix(c, "#FFFFFF", 0.38), mix(c, "#FFFFFF", 0.75)].map((x) => x.toUpperCase());
+function rampFromBackground(c) {
+  const bg = c.toUpperCase(), ink = lightness(bg) >= 0.5 ? "#000000" : "#FFFFFF";
+  return { bg, mid: mix(bg, ink, 0.42), fg: mix(bg, ink, 0.78) };
+}
+const GREY_FAMILY = ["#101010", "#3A3A3A", "#7A7A7A", "#C8C8C8", "#F4F4F4"];
+
+function applyMode() {
+  const simple = S.mode !== "advanced";
+  document.body.classList.toggle("mode-simple", simple);
+  $("mode-simple").classList.toggle("on", simple);
+  $("mode-simple").setAttribute("aria-selected", String(simple));
+  $("mode-advanced").classList.toggle("on", !simple);
+  $("mode-advanced").setAttribute("aria-selected", String(!simple));
+}
+function setMode(mode) {
+  S.mode = mode === "advanced" ? "advanced" : "simple";
+  store.put("mode", S.mode);
+  if (S.mode === "simple") { S.selected = null; for (const n of stageEls) n.classList.remove("xyc-sel", "xyc-pulse"); }
+  applyMode();
+  drawStage();
+}
+$("mode-simple").onclick = () => setMode("simple");
+$("mode-advanced").onclick = () => setMode("advanced");
+
+function editPack() {
+  const t = themeById(S.global);
+  if (t.base !== "stock") return editable();
+  const copy = { id: newId(), user: true, group: "Mine", name: "Stock*", ramp: null,
+    knobs: [0, 1, 2, 3].map(() => [...GREY_FAMILY]), overrides: {} };
+  const slots = palette16(S.custom);
+  if (slots.some(Boolean)) copy.palette = slots;
+  S.themes.unshift(copy);
+  S.global = copy.id; S.picks = {};
+  askName(copy, "Stock");
+  return copy;
+}
+let rampWells = null;
+let galleryPics = [];
+const GROUP = ["A", "B", "C", "D", "E"];
+const LOOKS = [
+  ["original", "Original", "The files as they are"],
+  ["grey", "Greyscale", "Colours flattened to grey"],
+  ["tint", "Tinted", "One colour over that grey"],
+  ["multi", "Multicolor", "Five groups"],
+];
+
+function groupRow(letter, colour, title, apply) {
+  const input = colourInput(colour, apply, title);
+  const row = el("div", { className: "group-row" },
+    el("label", { className: "who-line" }, el("span", { className: "who", textContent: letter }), input));
+  return { input, row };
+}
+function setLook(look) {
+  S.look = look;
+  store.put("look", look);
+  cache.clear();
+  drawStage();
+}
+function paintBoard(e) {
+  if (!rampWells?.rows) return;
+  const stock = e.base === "stock";
+  const ramp = stock ? null : e.ramp ?? null;
+  const fams = stock || !e.knobs ? [0, 1, 2, 3].map(() => [...GREY_FAMILY]) : familiesOf(e);
+  const bg = ramp?.bg || "#000000";
+  const values = [bg, fams[0][2], fams[1][2], fams[2][2], fams[3][2]];
+  rampWells.rows.forEach((input, i) => { if (document.activeElement !== input) input.value = values[i].toLowerCase(); });
+  if (rampWells.note) rampWells.note.hidden = lightness(bg) < 0.5;
+}
+function themeBoard(pack, { compact = false } = {}) {
+  const sec = el("section", { className: "simple-sec theme-board" });
+  const bar = el("div", { className: "looks", role: "tablist" });
+  for (const [id, label, title] of LOOKS) {
+    const b = el("button", { type: "button", className: "btn" + (S.look === id ? " on" : ""), textContent: label, title });
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(S.look === id));
+    b.onclick = () => setLook(id);
+    bar.append(b);
+  }
+  if (import.meta.env.DEV) bar.append(simButton());
+  sec.append(bar);
+  if (compact) { rampWells = null; return sec; }
+  const look = S.look || "multi";
+  if (look === "original" || look === "grey") {
+    rampWells = null;
+    sec.append(el("p", { className: "caption", textContent: look === "original"
+      ? "Every screen in its own colours."
+      : "One grey picture. Pick a grey later, under Tinted or for group A, when you want that." }));
+    return sec;
+  }
+  if (look === "tint") {
+    const note = el("p", { className: "caption", textContent: "Light tint: screens the XY fills black itself stay black on the device.", hidden: lightness(S.tint) < 0.5 });
+    const input = colourInput(S.tint, (v) => {
+      S.tint = v; store.put("tint", v); cache.clear(); note.hidden = lightness(v) < 0.5; drawStage({ panels: false });
+    }, "One colour, over the grey");
+    rampWells = { note };
+    sec.append(el("div", { className: "tint-row" }, el("span", { className: "who", textContent: "Tint" }), input), note);
+    return sec;
+  }
+  const stock = pack.base === "stock";
+  const ramp = stock ? null : pack.ramp ?? null;
+  const fams = stock ? [0, 1, 2, 3].map(() => [...GREY_FAMILY]) : familiesOf(pack);
+  const bg = ramp?.bg || "#000000";
+  const note = el("p", { className: "caption", textContent: "Light screen: screens the XY fills black itself stay black on the device.", hidden: lightness(bg) < 0.5 });
+  const rows = [];
+  const groups = el("div", { className: "groups" });
+  const a = groupRow("A", bg, "A. Background, from this one colour", (v) => {
+    const e = editPack(); e.ramp = rampFromBackground(v); delete e.swatches; paintBoard(e);
+  });
+  rows.push(a.input);
+  groups.append(a.row);
+  fams.forEach((fam, k) => {
+    const letter = GROUP[k + 1];
+    const g = groupRow(letter, fam[2], `${letter}. Knob ${k + 1}, from this one colour`, (v) => {
+      const e = editPack(); e.knobs[k] = shadesOf(v); delete e.swatches; paintBoard(e);
+    });
+    rows.push(g.input);
+    groups.append(g.row);
+  });
+  sec.append(groups, note);
+  rampWells = { rows, note };
+  return sec;
+}
+function simButton() {
+  const b = el("button", { type: "button", className: "btn small" + (S.sim ? " on" : ""), textContent: S.sim ? "Hide local screens" : "Local screens" });
+  b.title = "Dev preview: draw the XY and Field files from this machine";
+  b.onclick = () => loadSim(!S.sim, b);
+  return b;
+}
+async function loadSim(on, button) {
+  if (!on) {
+    S.sim = null; sessionStorage.removeItem("xyc-sim"); cache.clear(); greyCache.clear(); refresh(); return;
+  }
+  if (button) { button.disabled = true; button.textContent = "Loading screens…"; }
+  try {
+    const index = await (await fetch("/dev-display/")).json();
+    const sim = new Map();
+    const take = async (side, name, as) => {
+      const text = await (await fetch(`/dev-display/${side}/${encodeURIComponent(name)}`)).text();
+      sim.set(as || name, text);
+    };
+    const jobs = [];
+    for (const name of index.xy || []) if (name.endsWith(".svg")) jobs.push(["xy", name, name]);
+    const xyNames = new Set(index.xy || []);
+    for (const name of index.field || []) {
+      if (!name.endsWith(".svg")) continue;
+      jobs.push(["field", name, xyNames.has(name) ? "fd-" + name : name]);
+    }
+    let n = 0;
+    async function worker() {
+      for (;;) {
+        const job = jobs[n++]; if (!job) return;
+        await take(job[0], job[1], job[2]);
+      }
+    }
+    await Promise.all([0, 1, 2, 3, 4, 5].map(worker));
+    try {
+      const pal = sim.get("fd-palette.svg") || sim.get("palette.svg");
+      const classic = await (await fetch("/dev-display/field/color-classic.svg")).text();
+      if (pal) setFieldColours(readFieldColours(pal, classic));
+    } catch (e) { console.warn("Field colours:", e.message); }
+    S.sim = sim;
+    sessionStorage.setItem("xyc-sim", "1");
+    cache.clear(); greyCache.clear();
+    loadFieldMotion();
+    refresh();
+  } catch (e) {
+    status("Local screens are not available from this dev server.");
+    console.warn(e);
+    if (button) { button.disabled = false; button.textContent = "Local screens"; }
+  }
+}
+function screenShot(name) {
+  const pic = el("div", { className: "pic" });
+  pic.dataset.screen = name;
+  const b = el("button", { type: "button", className: "shot" + (name === S.screen ? " on" : ""), ariaLabel: titleOf(name) },
+    pic, el("span", { className: "who", textContent: titleOf(name) }));
+  pic._anim = { name, get theme() { return shownTheme(name); } };
+  pic._draw = () => { pic.style.background = groundOf(themeFor(name)); startThumb(pic); };
+  pic.style.background = groundOf(themeFor(name));
+  b.onclick = () => openScreen(name);
+  galleryPics.push(pic);
+  moving.observe(pic);
+  return b;
+}
+function groupWall(g) {
+  const sec = el("section", { className: "simple-sec" }, el("h2", { textContent: g.label }));
+  if (g.stub) {
+    const connect = el("button", { type: "button", className: "btn", textContent: "Connect your XY" });
+    connect.onclick = () => openGuide();
+    sec.append(el("p", { className: "caption", textContent: `Your XY's own ${g.what}.` }), connect);
+    return sec;
+  }
+  if (!g.names.length) return null;
+  const wall = el("div", { className: "wall" });
+  for (const name of g.names) wall.append(screenShot(name));
+  sec.append(wall);
+  return sec;
+}
+function paintVisible() {
+  for (const pic of galleryPics) {
+    if (!pic.isConnected) continue;
+    const r = pic.getBoundingClientRect();
+    if (r.width === 0 || r.bottom < -20 || r.top > innerHeight + 80) continue;
+    pic._draw?.();
+  }
+}
+function repaintGallery() {
+  for (const [pic] of running) {
+    if (!inView(pic)) continue;
+    pic.style.background = groundOf(pic._anim.theme);
+    retintThumb(pic);
+  }
+  for (const pic of galleryPics) {
+    if (!pic.isConnected || running.has(pic) || !inView(pic)) continue;
+    pic.style.background = groundOf(shownTheme(pic.dataset.screen));
+    pic._draw?.();
+  }
+}
+function clearScreen(name) {
+  const e = editPack();
+  delete e.screens?.[name];
+  if (e.screens && !Object.keys(e.screens).length) delete e.screens;
+  delete e.swaps?.[name];
+  if (e.swaps && !Object.keys(e.swaps).length) delete e.swaps;
+  S.paint = null; S.paintKey = null;
+  changed();
+}
+function screenTuned(name) {
+  const pack = themeById(S.global);
+  const here = pack?.screens?.[name];
+  const swaps = pack?.swaps?.[name];
+  if (swaps && Object.keys(swaps).length) return true;
+  if (!here) return false;
+  if (here.tint || "ramp" in here) return true;
+  return Array.isArray(here.knobs) && here.knobs.some(Boolean);
+}
+function ownRamp(name, here) {
+  return groupRow("A", here.ramp?.bg || "#000000", `${titleOf(name)}, A, background from this one colour`, (v) => {
+    const e = editPack(), slot = e.screens?.[name];
+    if (!slot) return;
+    slot.ramp = rampFromBackground(v);
+    delete e.swatches;
+  }).row;
+}
+function ownSection(name, here, parts) {
+  const sec = el("section", { className: "simple-sec" }, el("h2", { textContent: titleOf(name) }));
+  const controls = el("div", { className: "own-controls" });
+  if (here && "ramp" in here) controls.append(ownRamp(name, here));
+  (here?.knobs ?? []).forEach((fam, k) => {
+    if (!fam) return;
+    const letter = GROUP[k + 1];
+    controls.append(groupRow(letter, fam[2], `${titleOf(name)}, ${letter}, from this one colour`, (v) => {
+      const e = editPack(), slot = e.screens?.[name];
+      if (!slot?.knobs) return;
+      slot.knobs[k] = shadesOf(v);
+      delete e.swatches;
+    }).row);
+  });
+  if (parts && Object.keys(parts).length) {
+    const n = Object.keys(parts).length;
+    controls.append(exceptionLine(n === 1 ? "1 part" : `${n} parts`, "own colour", () => {
+      const e = editPack(); delete e.overrides?.[name];
+      if (e.overrides && !Object.keys(e.overrides).length) delete e.overrides;
+      changed();
+    }));
+  }
+  if (here) controls.append(Object.assign(el("button", { type: "button", className: "btn small quiet", textContent: "Shared" }), { onclick: () => clearScreen(name) }));
+  sec.append(el("div", { className: "own-layout" }, controls, screenShot(name)));
+  return sec;
+}
+function exceptionLine(name, what, clear) {
+  const b = el("button", { type: "button", className: "btn small quiet", textContent: "Shared" });
+  b.onclick = clear;
+  return el("div", { className: "ex-line" }, el("span", { className: "who", textContent: name }), el("span", { className: "what", textContent: what }), b);
+}
+function openScreen(name) {
+  if (!name || !srcOf(name)) return;
+  S.screen = name; S.detail = name; S.selected = null; S.paint = null; S.paintKey = null;
+  store.put("screen", name);
+  drawStage();
+}
+function colorsOn(name) {
+  const text = render(name, shownTheme(name), true);
+  if (!text) return [];
+  const count = new Map();
+  for (const m of text.matchAll(/#([0-9A-Fa-f]{6})\b/g)) {
+    const c = "#" + m[1].toUpperCase();
+    count.set(c, (count.get(c) ?? 0) + 1);
+  }
+  return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
+}
+function colourSpread(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return Math.max(r, g, b) - Math.min(r, g, b);
+}
+function stopSets(name) {
+  const look = S.look || "multi";
+  if (look === "tint") {
+    const tint = screenTint(name);
+    return { Tint: new Set(TINT_LEVELS.map((level) => tintColor(tint, level).toUpperCase())) };
+  }
+  if (look !== "multi") return {};
+  const { fams, ramp } = groupsHere(name);
+  const theme = { ramp, knobs: fams };
+  const sets = {};
+  ["B", "C", "D", "E"].forEach((letter, k) => { sets[letter] = new Set(fams[k].map((c) => c.toUpperCase())); });
+  sets.A = new Set([0, 0x32, 0x66, 0xaf, 0xcd, 0xff].map((level) => neutral(theme, level).toUpperCase()));
+  for (const c of [ramp?.bg, ramp?.mid, ramp?.fg]) if (c) sets.A.add(c.toUpperCase());
+  return sets;
+}
+function screenFamilies(name) {
+  const look = S.look || "multi";
+  const sets = stopSets(name);
+  const groups = {};
+  for (const c of colorsOn(name)) {
+    let placed = null;
+    for (const letter of ["B", "C", "D", "E", "A", "Tint"]) if (sets[letter]?.has(c)) { placed = letter; break; }
+    if (!placed) {
+      const grey = colourSpread(c) <= (look === "grey" ? 24 : 12);
+      placed = look === "tint" ? "Tint" : grey ? "Greys" : "Colour";
+    }
+    (groups[placed] ??= []).push(c);
+  }
+  for (const k of Object.keys(groups)) groups[k] = acrossLight(groups[k], 10);
+  return groups;
+}
+function acrossLight(colours, limit) {
+  const sorted = [...colours].sort((a, b) => lightness(a) - lightness(b));
+  if (sorted.length <= limit) return sorted;
+  const out = [];
+  for (let i = 0; i < limit; i++) out.push(sorted[Math.round(i * (sorted.length - 1) / (limit - 1))]);
+  return [...new Set(out)];
+}
+function palette16(list) {
+  const out = Array(PALETTE_SLOTS).fill(null);
+  if (!Array.isArray(list)) return out;
+  for (let i = 0; i < PALETTE_SLOTS && i < list.length; i++) {
+    const c = list[i];
+    out[i] = typeof c === "string" && /^#[0-9A-Fa-f]{6}$/.test(c) ? c.toUpperCase() : null;
+  }
+  return out;
+}
+function saveCustom() {
+  S.custom = palette16(S.custom);
+  try { sessionStorage.setItem("xyc-custom", JSON.stringify(S.custom)); } catch {  }
+  const pack = themeById(S.global);
+  if (!pack?.user) return;
+  if (S.custom.some(Boolean)) pack.palette = [...S.custom];
+  else delete pack.palette;
+  save();
+}
+function screenSlot(name) {
+  const e = editPack();
+  e.screens ??= {};
+  return (e.screens[name] ??= {});
+}
+function setScreenRamp(name, v) {
+  screenSlot(name).ramp = rampFromBackground(v);
+  cache.clear();
+}
+function setScreenKnob(name, k, v) {
+  const slot = screenSlot(name);
+  slot.knobs ??= [null, null, null, null];
+  slot.knobs[k] = shadesOf(v);
+  cache.clear();
+}
+function setScreenTint(name, v) {
+  screenSlot(name).tint = v.toUpperCase();
+  cache.clear();
+}
+function groupsHere(name) {
+  const pack = themeById(S.global), here = pack.screens?.[name], stock = pack.base === "stock";
+  const baseFams = stock ? [0, 1, 2, 3].map(() => [...GREY_FAMILY]) : familiesOf(pack);
+  return {
+    fams: [0, 1, 2, 3].map((i) => here?.knobs?.[i] ?? baseFams[i]),
+    ramp: here && "ramp" in here ? here.ramp : (stock ? null : pack.ramp ?? null),
+  };
+}
+function retintStops(row, colours) {
+  const buttons = row.querySelectorAll(".swatch-btn");
+  colours.forEach((c, i) => {
+    const b = buttons[i];
+    if (!b) return;
+    b.style.background = c;
+    b.title = c;
+  });
+}
+function rampStops(colour, fams) {
+  const theme = { ramp: rampFromBackground(colour), knobs: fams };
+  return [0, 0x32, 0x66, 0xaf, 0xcd, 0xff].map((level) => neutral(theme, level));
+}
+const TINT_LEVELS = [0x00, 0x19, 0x32, 0x4b, 0x64, 0x7d, 0x96, 0xaf, 0xcd, 0xff];
+function writeSwap(name, key, to) {
+  to = to.toUpperCase();
+  key = key.toUpperCase();
+  const e = editPack();
+  e.swaps ??= {};
+  const map = (e.swaps[name] ??= {});
+  if (key === to) delete map[key];
+  else map[key] = to;
+  if (!Object.keys(map).length) delete e.swaps[name];
+  if (!Object.keys(e.swaps).length) delete e.swaps;
+  cache.clear();
+}
+function swapKeyFor(name, shown) {
+  const map = themeById(S.global)?.swaps?.[name] ?? {};
+  shown = shown.toUpperCase();
+  return Object.entries(map).find(([, v]) => String(v).toUpperCase() === shown)?.[0] ?? shown;
+}
+function replaceSelected(to) {
+  if (!S.detail || !S.paintKey) { status("Choose a colour on this screen first."); return; }
+  to = to.toUpperCase();
+  writeSwap(S.detail, S.paintKey, to);
+  S.paint = to;
+  save();
+  drawStage();
+}
+function swatchBtn(c, title, click) {
+  const b = el("button", { type: "button", className: "swatch-btn", title });
+  b.style.background = c;
+  b.onclick = click;
+  return b;
+}
+function screenPalette(name) {
+  const box = el("div", { className: "palette" });
+  const look = S.look || "multi";
+  if (look === "multi" || look === "tint") {
+    const global = el("div", {}, el("h3", { textContent: "Global" }));
+    if (look === "tint") {
+      const tint = screenTint(name);
+      const row = el("div", { className: "grad" }, el("span", { className: "who", textContent: "Tint" }));
+      row.append(colourInput(tint, (v) => {
+        setScreenTint(name, v);
+        retintStops(row, TINT_LEVELS.map((level) => tintColor(v, level)));
+      }, "This screen's tint, over the grey"));
+      for (const c of TINT_LEVELS.map((level) => tintColor(tint, level))) row.append(swatchBtn(c, c, () => replaceSelected(c)));
+      global.append(row);
+    } else {
+      const { fams, ramp } = groupsHere(name);
+      const aRow = el("div", { className: "grad" }, el("span", { className: "who", textContent: "A" }));
+      aRow.append(colourInput(ramp?.bg || "#000000", (v) => {
+        setScreenRamp(name, v);
+        retintStops(aRow, rampStops(v, fams));
+      }, "A. This screen's background, from this one colour"));
+      for (const c of [0, 0x32, 0x66, 0xaf, 0xcd, 0xff].map((level) => neutral({ ramp, knobs: fams }, level))) aRow.append(swatchBtn(c, c, () => replaceSelected(c)));
+      global.append(aRow);
+      fams.forEach((fam, k) => {
+        const row = el("div", { className: "grad" }, el("span", { className: "who", textContent: GROUP[k + 1] }));
+        row.append(colourInput(fam[2], (v) => {
+          setScreenKnob(name, k, v);
+          retintStops(row, shadesOf(v));
+        }, `${GROUP[k + 1]}. This screen only, from this one colour`));
+        for (const c of fam) row.append(swatchBtn(c, c, () => replaceSelected(c)));
+        global.append(row);
+      });
+    }
+    global.append(el("p", { className: "caption", textContent: "Changing a colour here changes this screen only. A step replaces the colour you last chose below." }));
+    box.append(global);
+  }
+  const families = screenFamilies(name);
+  const here = el("div", {}, el("h3", { textContent: "This screen" }));
+  const order = ["A", "B", "C", "D", "E", "Tint", "Greys", "Colour"];
+  if (!order.some((letter) => families[letter]?.length)) here.append(el("p", { className: "caption", textContent: "No colours in this picture." }));
+  for (const letter of order) {
+    const used = families[letter];
+    if (!used?.length) continue;
+    const row = el("div", { className: "grad" }, el("span", { className: "who", textContent: letter }));
+    for (const c of used) {
+      const key = swapKeyFor(name, c);
+      const input = colourInput(c, (v) => { writeSwap(name, key, v); S.paint = v; S.paintKey = key; }, `${letter}, ${c}`);
+      if (S.paintKey === key) input.classList.add("on");
+      input.addEventListener("pointerdown", () => {
+        S.paint = c; S.paintKey = key;
+        for (const n of here.querySelectorAll("input")) n.classList.remove("on");
+        input.classList.add("on");
+      });
+      row.append(input);
+    }
+    here.append(row);
+  }
+  here.append(el("p", { className: "caption", textContent: "Each colour sits with the group it comes from, dark to light. Greys that are still grey stay listed. A colour used more than once changes in each place." }));
+  const mine = el("div", {}, el("h3", { textContent: "Custom palette" }));
+  const mineRow = el("div", { className: "swatch-row" });
+  let chosen = null;
+  for (let i = 0; i < PALETTE_SLOTS; i++) {
+    const c = S.custom[i], on = S.slot === i;
+    const b = el("button", {
+      type: "button",
+      className: "swatch-btn" + (on ? " on" : "") + (c ? "" : " empty"),
+      title: c ? `Custom ${i + 1}, ${c}` : `Custom ${i + 1}, empty`,
+      ariaLabel: c ? `Custom palette ${i + 1}, ${c}` : `Custom palette ${i + 1}, empty`,
+      ariaPressed: String(on),
+    });
+    if (c) b.style.background = c;
+    b.onclick = () => {
+      if (S.slot == null || S.slot === i) { S.slot = S.slot === i ? null : i; drawStage(); return; }
+      if (!c) { S.slot = i; drawStage(); return; }
+      S.custom[S.slot] = c;
+      saveCustom();
+      drawStage();
+    };
+    if (on) chosen = b;
+    mineRow.append(b);
+  }
+  if (S.slot != null) {
+    const i = S.slot, start = (S.custom[i] || "#7A7A7A").toUpperCase();
+    const well = colourInput(start, (v) => {
+      if (!S.custom[i] && v === start) return;
+      S.custom[i] = v;
+      if (chosen) { chosen.style.background = v; chosen.classList.remove("empty"); chosen.title = `Custom ${i + 1}, ${v}`; }
+      saveCustom();
+    }, "Set the chosen custom colour");
+    well.classList.add("slot-well", "on");
+    mineRow.prepend(well);
+  }
+  const customNote = S.slot == null
+    ? "Sixteen slots. Choose one, then a filled slot to copy that colour onto it. The well sets the chosen slot."
+    : `Slot ${S.slot + 1} is chosen. Click a filled slot to copy it here, or set this slot with the well. Click the chosen slot again to let go.`;
+  mine.append(mineRow, el("p", { className: "caption", textContent: customNote }));
+  box.append(here, mine);
+  return box;
+}
+function screenPage(name) {
+  const sec = el("section", { className: "simple-sec screen-page" });
+  const back = el("button", { type: "button", className: "btn return", textContent: "RETURN" });
+  back.onclick = () => { S.detail = null; S.paint = null; S.paintKey = null; drawStage(); };
+  const follow = el("button", {
+    type: "button", className: "btn small follow", textContent: "Follow theme",
+    disabled: !screenTuned(name), title: "Use the theme's colours on this screen again",
+  });
+  follow.onclick = () => { if (screenTuned(name)) clearScreen(name); };
+  const pic = el("div", { className: "pic" });
+  pic.dataset.screen = name;
+  pic._anim = { name, get theme() { return shownTheme(name); } };
+  pic._draw = () => { pic.style.background = groundOf(shownTheme(name)); startThumb(pic); };
+  pic.style.background = groundOf(shownTheme(name));
+  galleryPics.push(pic);
+  moving.observe(pic);
+  const colours = el("div", { className: "screen-colours" });
+  const fixed = fieldFixedNote(name);
+  if (fixed) colours.append(fixed);
+  colours.append(screenPalette(name));
+  sec.append(el("div", { className: "screen-stage" }, el("div", { className: "screen-head" }, back, el("h2", { textContent: titleOf(name) }), follow), el("div", { className: "screen-hero" }, pic)), colours);
+  return sec;
+}
+let wallScroll = 0;
+function drawSimple() {
+  const host = $("simple");
+  const pane = host.closest(".pane-body");
+  const wasEditing = !!pane?.querySelector(".screen-page");
+  const colourScroll = pane?.querySelector(".screen-colours")?.scrollTop ?? 0;
+  if (pane && !wasEditing) wallScroll = pane.scrollTop;
+  host.replaceChildren();
+  galleryPics = [];
+  rampWells = null;
+  if (S.mode === "advanced") return;
+  const pack = themeById(S.global);
+  $("screen-name").textContent = pack?.name || "Theme";
+  $("screen-kind").textContent = "";
+  const open = S.detail && srcOf(S.detail);
+  host.append(themeBoard(pack, { compact: !!open }));
+  if (open) {
+    host.append(screenPage(S.detail));
+    const sc = host.querySelector(".screen-colours");
+    if (sc) sc.scrollTop = colourScroll;
+    if (pane) pane.scrollTop = 0;
+    hookGalleryScroll();
+    requestAnimationFrame(paintVisible);
+    return;
+  }
+  for (const g of screens()) { const sec = groupWall(g); if (sec) host.append(sec); }
+  const names = [...new Set([...Object.keys(pack.screens ?? {}), ...Object.keys(pack.overrides ?? {})])];
+  for (const name of names) host.append(ownSection(name, pack.screens?.[name], pack.overrides?.[name]));
+  if (pane) pane.scrollTop = wallScroll;
+  hookGalleryScroll();
+  requestAnimationFrame(paintVisible);
+}
+let galleryScroll = false;
+function hookGalleryScroll() {
+  const pane = $("simple").closest(".pane-body");
+  if (!pane || pane.dataset.gallery) return;
+  pane.dataset.gallery = "1";
+  pane.addEventListener("scroll", () => {
+    if (galleryScroll || S.mode === "advanced") return;
+    galleryScroll = true;
+    requestAnimationFrame(() => { galleryScroll = false; if (S.mode !== "advanced") repaintGallery(); });
+  }, { passive: true });
+}
 
 let cardPics = [];
 function drawLibrary() {
@@ -913,18 +1723,38 @@ function drawLibrary() {
     if (!list.length && label !== "Your themes") continue;
     const grid = el("div", { className: "cards" });
     for (const t of list) grid.append(themeCard(t, t.id === cur?.id));
-    const sec = el("section", { className: "lib-group" }, el("h3", { textContent: label }), grid);
+    const sec = el("section", { className: "lib-group" }, el("h3", { textContent: label }));
+    if (label === "Presets" && hasFieldEngines())
+      sec.append(el("p", { className: "caption field-fixed", textContent: "Field colours and Field classic are fixed. Parts a Field engine paints in its own code, and its accent colours, stay as they are in every theme." }));
+    sec.append(grid);
     if (label === "Your themes" && !list.length)
       sec.append(el("div", { className: "caption", textContent: "None yet." }));
     host.append(sec);
   }
   host.scrollTop = top;
 }
+const THEME_PREVIEW = "ether.svg";
+function themePreviewName() {
+  return S.screen && srcOf(S.screen) ? S.screen : THEME_PREVIEW;
+}
+function retargetThemePreviews() {
+  for (const pic of cardPics) {
+    if (!pic._anim) continue;
+    const name = pic._anim.name;
+    const eng = running.get(pic);
+    pic.dataset.screen = name;
+    if (eng?.name === name) continue;
+    if (eng) stopThumb(pic);
+    pic.style.background = groundOf(pic._anim.theme);
+    if (inView(pic)) startThumb(pic);
+  }
+}
 function themeCard(t, on) {
   const pic = el("div", { className: "pic" });
-  const card = el("div", { className: "card" + (on ? " on" : ""), tabIndex: 0, role: "button", title: `Use ${t.name}` });
+  const card = el("div", { className: "card" + (on ? " on" : ""), tabIndex: 0, role: "button", title: t.note ? `${t.name}. ${t.note}` : `Use ${t.name}` });
   const more = el("button", { className: "more", textContent: "⋯", title: "More", ariaLabel: `More for ${t.name}` });
   more.onclick = (e) => { e.stopPropagation(); cardMenu(card, t); };
+  const fixed = t.base === "field";
   const sw = el("div", { className: "swatches", title: "Drag a colour onto a knob row under the screen to use it there" });
   (usable(t) ? knobColours(t) : ["#3a3143", "#3a3143", "#3a3143", "#3a3143"]).forEach((c, k) => {
     const s = el("span", { draggable: true });
@@ -932,22 +1762,22 @@ function themeCard(t, on) {
     s.ondragstart = (e) => { e.stopPropagation(); e.dataTransfer.setData("text/x-xy-knob", JSON.stringify({ id: t.id, k })); };
     sw.append(s);
   });
-  card.append(pic, el("div", { className: "name" }, el("span", { textContent: t.name }), more), sw);
+  if (fixed) card.classList.add("locked");
+  card.append(pic, el("div", { className: "name" }, el("span", { textContent: t.name }), (t.user || (t.base !== "stock" && !fixed)) ? more : null), sw);
+  if (fixed) card.append(el("p", { className: "lock", textContent: t.classic ? "Fixed. Each Field colour is swapped for its classic pair." : "Fixed. The Field's own colours, as installed." }));
+  if (t.note) card.append(el("p", { className: "note", textContent: t.note }));
   if (t.inset) card.append(el("img", { className: "inset", src: t.inset, alt: "", title: "As it looks on the OP-1 Field" }));
   card.onclick = () => applyTheme(t.id);
   card.onkeydown = (e) => { if (e.target === card && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); applyTheme(t.id); } };
-  pic._draw = () => cardPreview(pic, t);
+  pic.dataset.screen = themePreviewName();
+  pic._anim = { get name() { return themePreviewName(); }, get theme() { return t; }, own: true };
+  pic._draw = () => { pic.style.background = groundOf(t); startThumb(pic); };
+  pic.style.background = groundOf(t);
   cardPics.push(pic);
-  lazy.observe(pic);
+  moving.observe(pic);
   return card;
 }
-function cardPreview(pic, t) {
-  const name = S.screen; if (!name) return;
-  const text = render(name, t, true);
-  if (live) { const svg = draw(pic, text); try { live.attach(svg, text, true); return; } catch {} }
-  still(pic, name, t);
-}
-function redrawCardPreviews() { for (const pic of cardPics) { lazy.unobserve(pic); lazy.observe(pic); } }
+function redrawCardPreviews() { for (const pic of cardPics) if (running.has(pic)) retintThumb(pic); }
 function borrowInto(from, k, into) {
   const e = editable(); editHere().knobs[into] = structuredClone(familiesOf(from)[k]);
   status(`Knob ${into + 1} now uses ${from.name}'s knob ${k + 1} colours.`);
@@ -958,7 +1788,6 @@ function cardMenu(card, t) {
   const menu = el("div", { className: "menu" });
   const item = (label, fn) => menu.append(Object.assign(el("button", { textContent: label }), { onclick: (e) => { e.stopPropagation(); menu.remove(); fn(); } }));
   const portable = () => cleanTheme({ ...t, knobs: familiesOf(t), ramp: t.knobs ? t.ramp : { bg: "#000000", mid: null, fg: "#CED1C3" } });
-  item("Save as a file", () => download(new Blob([JSON.stringify({ format: "xy-colour-theme/1", theme: portable() }, null, 1)], { type: "application/json" }), `${slug(t.name)}.xy-theme.json`));
   if (t.user) {
     item("Rename", () => renameCard(card, t));
     item("Delete", () => {
@@ -982,8 +1811,6 @@ function renameCard(card, t) {
   input.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") finish(true); if (e.key === "Escape") finish(false); };
   input.onblur = () => finish(true);
 }
-const slug = (s) => s.replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "theme";
-
 async function offerMeadowVersion(m) {
   const pack = m ? meadowPort(m) : null;
   if (!pack || portThemes.has(m.id) || S.themes.some((t) => t.from === m.id)) return;
@@ -1030,12 +1857,9 @@ function drawScreens() {
         el("span", { textContent: (star ? "★ " : "") + titleOf(name) }),
         el("small", { textContent: themeById(S.global).screens?.[name] ? "own colours" : "" })));
       const row = el("div", { className: "row-screen" + (name === S.screen ? " on" : "") }, open);
-      open.onclick = () => {
-        S.screen = name; S.selected = null; store.put("screen", name); refresh();
-        if (phone.matches) showPane("screen");
-      };
+      open.onclick = () => { openScreen(name); if (phone.matches) showPane("screen"); };
       pic._draw = () => still(pic, name, theme);
-      pic._anim = { name, theme };
+      pic._anim = { name, get theme() { return shownTheme(name); } };
       lazy.observe(pic); moving.observe(pic);
       host.append(row);
     }
@@ -1054,7 +1878,6 @@ function refresh() { drawScreens(); drawStage(); drawLibrary(); drawHeader(); }
 function drawHeader() {
   const on = connected();
   $("connect-open").textContent = on ? "Your XY" : "Connect your XY"; $("connect-open").classList.toggle("on", on); $("show-tabs").hidden = !on; $("send").hidden = !on; $("restore").hidden = !on; $("forget").hidden = !on;
-  $("save-zip").classList.toggle("hot", !on);
 }
 function openGuide() { if (!$("guide").open) $("guide").showModal(); }
 $("connect-open").onclick = () => openGuide();
@@ -1207,46 +2030,69 @@ $("pull").onclick = async () => {
   } finally { $("pull").disabled = false; }
 };
 
+function installPack(d) {
+  const added = (Array.isArray(d.themes) ? d.themes : []).map((t) => ({ ...cleanTheme(t), id: newId(), user: true, group: "Mine" }));
+  S.themes = added;
+  const ids = added.map((t) => t.id);
+  const ref = (r) => (Number.isInteger(r) && ids[r] ? ids[r] : typeof r === "string" && PRESETS.some((p) => p.id === currentId(r)) ? currentId(r) : null);
+  S.picks = {};
+  let all = null;
+  if (d.look && typeof d.look === "object") {
+    all = ref(d.look.all);
+    if (d.look.screens && typeof d.look.screens === "object") {
+      for (const [s, r] of Object.entries(d.look.screens)) {
+        const id = ref(r);
+        if (id && /^[\w.-]+\.svg$/.test(s)) S.picks[s] = id;
+      }
+    }
+  }
+  S.global = all && allThemes().some((t) => t.id === all) ? all : "palette-tide";
+  S.tags = cleanTags(d.tags ?? {}).tags;
+  const from = themeById(S.global)?.palette ?? added.find((t) => t.palette)?.palette;
+  if (from) {
+    S.custom = palette16(from);
+    try { sessionStorage.setItem("xyc-custom", JSON.stringify(S.custom)); } catch {  }
+  }
+}
 async function openFiles(files) {
-  let themes = 0, tags = 0, look = null;
+  let pack = null;
   const refused = [];
   for (const [path, bytes] of files) {
     const name = path.split("/").pop();
     try {
-      if ((bytes[0] === 0x1f && bytes[1] === 0x8b) || /kit/i.test(name)) { const kit = await Kit.parseKit(bytes); await Kit.saveKit(kit); takeKit(kit); continue; }
+      if ((bytes[0] === 0x1f && bytes[1] === 0x8b) || /^kit\.json(\.gz)?$/i.test(name)) { const kit = await Kit.parseKit(bytes); await Kit.saveKit(kit); takeKit(kit); continue; }
       const d = JSON.parse(dec.decode(bytes));
-      const list = d?.format === "xy-colour-theme/1" ? [d.theme] : d?.format === "xy-colour-pack/1" ? d.themes ?? [] : null;
-      const ids = [];
-      if (list) { const added = list.map((t) => ({ ...cleanTheme(t), id: newId(), user: true, group: "Mine" })); S.themes.unshift(...added); ids.push(...added.map((t) => t.id)); themes += added.length; }
-      if (d?.format === "xy-colour-pack/1" && d.look && typeof d.look === "object") {
-        const ref = (r) => (Number.isInteger(r) ? ids[r] : typeof r === "string" && PRESETS.some((p) => p.id === currentId(r)) ? currentId(r) : null);
-        const before = { global: S.global, picks: { ...S.picks } };
-        const all = ref(d.look.all);
-        if (all) { S.global = all; S.picks = {}; }
-        let n = 0;
-        if (d.look.screens && typeof d.look.screens === "object") for (const [s, r] of Object.entries(d.look.screens)) { const id = ref(r); if (id && /^[\w.-]+\.svg$/.test(s)) { S.picks[s] = id; n++; } }
-        if (all || n) look = { before, all: !!all, n };
-      }
-      if (d?.tags && (d.format === "xy-colour-tags/1" || d.format === "xy-colour-pack/1")) { const r = cleanTags(d.tags); for (const [s, p] of Object.entries(r.tags)) S.tags[s] = { ...(S.tags[s] ?? {}), ...p }; tags += r.count; }
-      if (!list && d?.format !== "xy-colour-tags/1") throw new Error();
+      if (d?.format !== "xy-colour-pack/1") { refused.push(name); continue; }
+      if (pack) { refused.push(name); continue; }
+      pack = d;
     } catch { refused.push(name); }
   }
-  const said = [themes && `Opened ${themes} theme${themes > 1 ? "s" : ""}.`, tags && `Merged ${tags} knob tags.`,
-    look && `Its look on ${look.all ? "every screen" : ""}${look.all && look.n ? ", " : ""}${look.n ? `${look.n} screen${look.n > 1 ? "s" : ""} of their own` : ""}.`,
-    refused.length && `Not usable: ${refused.join(", ")}.`].filter(Boolean).join(" ");
-  if (themes || tags || look) changed();
-  if (look) offerUndo(said, () => { S.global = look.before.global; S.picks = look.before.picks; changed(); });
-  else status(said, { hold: true });
+  if (pack) {
+    try { installPack(pack); changed(); }
+    catch (e) { status(e.message || "That pack could not be read.", { hold: true }); return; }
+  }
+  const said = [pack && `Opened the theme pack (${S.themes.length} theme${S.themes.length === 1 ? "" : "s"}).`,
+    refused.length && `Not a theme pack: ${refused.join(", ")}.`].filter(Boolean).join(" ");
+  if (said) status(said, { hold: true });
 }
 $("open-files").onchange = async (e) => { await openFiles(await readPicked(e.target.files)); e.target.value = ""; };
 $("save-pack").onclick = () => {
-  if (!S.themes.length && !Object.keys(S.tags).length && !Object.keys(S.picks).length && S.global === "palette-tide") { status("Nothing of yours to save yet: change a colour, pick a theme, or set a part's knob."); return; }
   const ref = (id) => { const i = S.themes.findIndex((t) => t.id === id); return i >= 0 ? i : PRESETS.some((p) => p.id === id) ? id : null; };
   const screens = Object.fromEntries(Object.entries(S.picks).map(([s, id]) => [s, ref(id)]).filter(([, r]) => r != null));
   const look = { all: ref(S.global), screens };
-  download(new Blob([JSON.stringify({ format: "xy-colour-pack/1", themes: S.themes.map((t) => cleanTheme(t)), tags: S.tags, look }, null, 1)], { type: "application/json" }), "my-xy-colours.xy-pack.json");
-  status(`Saved ${S.themes.length} theme${S.themes.length === 1 ? "" : "s"} and the look of every screen.`, { hold: true });
+  download(new Blob([JSON.stringify({ format: "xy-colour-pack/1", themes: S.themes.map((t) => cleanTheme(t)), tags: S.tags, look }, null, 1)], { type: "application/json" }), "xy-colours.json");
+  status("Saved the theme pack.", { hold: true });
 };
+function fieldFixedNote(name) {
+  if (!hasFieldEngines() || kindOf(name) !== "meadow") return null;
+  const t = themeFor(name);
+  const text = t.base === "field" && t.classic
+    ? "Field classic is fixed: each Field colour is swapped for its classic pair. Parts this engine paints itself, and its accents, stay as they are."
+    : t.base === "field"
+      ? "Field colours are fixed: this engine keeps the palette it was installed with. Parts it paints itself, and its accents, stay those colours in every theme."
+      : "Parts this engine paints in its own code, and its accent colours, stay fixed. The groups colour the rest.";
+  return el("p", { className: "caption field-fixed", textContent: text });
+}
 
 async function collect(items) {
   const out = new Map();
@@ -1273,10 +2119,12 @@ function asInstalled(m, text) {
   const start = elements(text)[elements(S.kit.screenTemplate).length].start - lead;
   return Kit.installed(S.kit, m, { template: text.slice(0, start) + "</svg>", artwork: text.slice(start, text.lastIndexOf("</svg>")) });
 }
+const yieldPaint = () => new Promise((r) => setTimeout(r, 0));
 async function wantedMachines() {
   const out = new Map(); lastFailures = [];
   const names = [...S.kit.byFile.keys()];
   for (const [i, name] of names.entries()) {
+    await yieldPaint();
     const m = machineOf(name);
     if (m.preview?.wasm && !m.preview.dot && !Kit.probedNow(m)) { progress(i / names.length, `Learning which knob moves what: ${m.name} (${i + 1} of ${names.length})`); await Kit.probed(m).catch(() => {}); }
     const t = themeFor(name), was = Kit.installed(S.kit, m);
@@ -1297,7 +2145,10 @@ async function wanted() {
   if (!connected()) return wantedMachines();
   const originals = (await store.get("originals2")) ?? {};
   const out = new Map(); lastFailures = [];
-  for (const name of [...S.xy.keys()].filter(themeable)) {
+  const names = [...S.xy.keys()].filter(themeable);
+  for (const [i, name] of names.entries()) {
+    await yieldPaint();
+    progress(names.length ? i / names.length : 1, `Preparing ${titleOf(name)} (${i + 1} of ${names.length})`);
     const t = themeFor(name);
     let bytes;
     if (t.base === "stock") bytes = originals[name]?.bytes ?? S.device.get(name);
@@ -1308,25 +2159,10 @@ async function wanted() {
     const now = S.device.get(name);
     if (!now || bytes.length !== now.length || bytes.some((v, i) => v !== now[i])) out.set(name, bytes);
   }
+  progress(null);
   return out;
 }
 const failedNote = () => (lastFailures.length ? ` Left out, could not recolour: ${lastFailures.join(", ")}.` : "");
-const ZIP_NOTE = (onXY) => `XY Colour, ${new Date().toISOString().slice(0, 10)}
-
-${onXY ? "Your XY's screens in your colours." : "open-xy machines' screens in your colours, as open-xy installs them."}
-Copy the files in content/display into content/display on your XY${onXY ? "" : ", for the machines you have installed"},
-replacing the ones there, then restart it. Keep a copy of the files you replace to put them back.
-
-For personal use on hardware you physically own. Provided as is, without warranty of any kind:
-changing your XY's files may affect how it works.
-`;
-$("save-zip").onclick = async () => {
-  if (!connected() && !S.kit) { status("open-xy's machines are still on their way."); return; }
-  const files = await wanted();
-  if (!files.size) { status((connected() ? "Nothing to save: every screen is already as the XY has it." : "Nothing to save: every machine is in its own colours.") + failedNote()); return; }
-  download(zip([["README.txt", enc.encode(ZIP_NOTE(connected()))], ...[...files].map(([n, b]) => ["content/display/" + n, b])]), connected() ? "xy-colours.zip" : "xy-colour-machines.zip");
-  status(`Saved ${files.size} ${connected() ? "screens" : "machine screens"}.` + failedNote());
-};
 let armed = null;
 function arm(button, what, fn) {
   if (armed !== button) {
@@ -1359,19 +2195,34 @@ async function sendFiles(files, label, { restoring = false } = {}) {
       await store.put(new Date().toISOString(), Object.fromEntries(backup), "backups").catch(() => {});
       const keys = (await store.keys("backups")).sort();
       for (const k of keys.slice(0, Math.max(0, keys.length - 10))) await store.del(k, "backups");
-      download(zip([...backup].map(([n, b]) => ["content/display/" + n, b])), `xy-backup-${Date.now()}.zip`);
     }
   }
 }
 $("send").onclick = async (e) => {
   if (!device.supported()) { status("Sending needs Chrome or Edge on a Mac."); return; }
-  const button = e.currentTarget, files = await wanted();
-  if (!files.size) { status("Nothing to send: the XY already has every screen as shown." + failedNote()); return; }
-  arm(button, `Send ${files.size} screens?`, async () => {
-    const { sent, error } = await sendFiles(files, "Sending");
-    status(error ? `Stopped after ${sent} of ${files.size}: ${error.message} Every replaced screen is in the backup zip.`
-                 : `Sent ${sent} screens. Press track 2 ("exit") on the XY to restart and see them.` + failedNote());
-  });
+  const button = e.currentTarget;
+  if (armed === button && button._files) {
+    const files = button._files;
+    armed = null; button.classList.remove("armed"); button.textContent = button.dataset.label;
+    button.disabled = true;
+    status("Sending to the XY…");
+    try {
+      const { sent, error } = await sendFiles(files, "Sending");
+      status(error ? `Stopped after ${sent} of ${files.size}: ${error.message} Restore originals puts back what was replaced.`
+                   : `Sent ${sent} screens. Done. Press track 2 on the XY to restart and see them.` + failedNote());
+    } finally { button.disabled = false; progress(null); button._files = null; }
+    return;
+  }
+  status("Preparing the screens to send…");
+  button.disabled = true;
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  let files;
+  try { files = await wanted(); }
+  finally { button.disabled = false; progress(null); }
+  if (!files.size) { status("Nothing to send. The XY already has every screen as shown." + failedNote()); return; }
+  button._files = files;
+  status(`Ready. Press Send to XY again to send ${files.size} screens.`);
+  arm(button, `Send ${files.size} screens?`, () => {});
 };
 $("restore").onclick = async (e) => {
   const button = e.currentTarget, originals = (await store.get("originals2")) ?? {};
@@ -1406,7 +2257,18 @@ $("restore").onclick = async (e) => {
   loadFieldMotion();
   ensureKit();
   steps.now = stateNow(); drawUndo();
+  S.mode = "simple";
+  const savedLook = await store.get("look");
+  if (["original", "grey", "tint", "multi"].includes(savedLook)) S.look = savedLook;
+  const savedTint = await store.get("tint");
+  if (typeof savedTint === "string" && /^#[0-9A-Fa-f]{6}$/.test(savedTint)) S.tint = savedTint.toUpperCase();
+  applyMode();
   Object.assign(mine, (await store.get("mycolours")) ?? {}); drawMine();
   refresh();
   probeAll();
+  try {
+    const raw = sessionStorage.getItem("xyc-custom");
+    S.custom = palette16(raw != null ? JSON.parse(raw) : themeById(S.global)?.palette);
+  } catch { S.custom = palette16(themeById(S.global)?.palette); }
+  if (import.meta.env.DEV && sessionStorage.getItem("xyc-sim") === "1") loadSim(true);
 })();

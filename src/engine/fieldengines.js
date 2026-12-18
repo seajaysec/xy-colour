@@ -1,8 +1,8 @@
 import { applyOverrides, checkStrict } from "./svgdoc.js";
-import { check, toClassic, expand, classicTable, shape, shapeHash } from "./stockmap.js";
+import { check, toClassic, expand, classicTable, shape, shapeHash, roleColour, knownRole } from "./stockmap.js";
 import { deriveRoles, neutral, fillDefaults, legibleCandidates, coversScreen, turnedOver } from "./theme.js";
 import { legibleTexts } from "./legible.js";
-import { knobAt, lightness, hex } from "./colour.js";
+import { lightness, hex } from "./colour.js";
 import { machineTheme } from "./machine.js";
 import { requireField, fieldColours, fieldFamilyOf, fieldIdentity, fieldEngineTwinOf } from "./field.js";
 
@@ -44,8 +44,6 @@ export function fieldEngineRole(c, fc = fieldColours()) {
   return { knob: k, p };
 }
 
-const greyLevel = (c) => { const [r, g, b] = hex(c); return Math.round((r + g + b) / 3); };
-
 const PAINT = /((?:fill|stroke|stop-color)=")(#[0-9A-Fa-f]{6}|#[0-9A-Fa-f]{3})(")/g;
 export function withFieldColours(name, text) {
   const twin = fieldEngineTwinOf(name);
@@ -72,10 +70,21 @@ export function recolourFieldEngine(name, text, theme, ctx = {}) {
   const roles = deriveRoles(T);
   const light = lightness(T.ramp ? T.ramp.bg : "#000000") >= 0.5;
   let out = text.replace(/((?:fill|stroke|stop-color)=")(#[0-9A-Fa-f]{6}|#[0-9A-Fa-f]{3})(")/g, (m0, a, c, z) => {
-    const r = fieldEngineRole(c, fc);
-    if (r === "accent") return m0;
-    if (r === "neutral") return T.ramp ? a + neutral(T, greyLevel(expand(c))) + z : m0;
-    return a + knobAt(T.knobs[r.knob], r.p, light) + z;
+    const attr = a.includes("stroke") ? "stroke" : "fill";
+    let next;
+    if (knownRole(roles, c)) next = roleColour(roles, c, attr);
+    else {
+      const r = fieldEngineRole(c, fc);
+      if (r === "accent" || r === "neutral" || !T.knobs) next = expand(c);
+      else {
+        const stops = T.knobs[r.knob];
+        const p = Math.max(0, Math.min(1, light ? 1 - r.p : r.p));
+        const i = Math.max(0, Math.min(stops.length - 1, Math.round(p * (stops.length - 1))));
+        next = stops[i];
+      }
+      if (attr === "stroke") next = roleColour(roles, next, "stroke");
+    }
+    return next.toUpperCase() === expand(c).toUpperCase() ? m0 : a + next + z;
   });
   if (T.ramp && neutral(T, 0) !== "#000000") out = fillDefaults(out, neutral(T, 0));
   out = legibleTexts(text, out, legibleCandidates(T), { ground: neutral(T, 0) });

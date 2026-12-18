@@ -1,9 +1,9 @@
 import { deriveRoles, neutral, fillDefaults, legibleCandidates } from "./theme.js";
 import { legibleTexts, legibleAcross, boxOf } from "./legible.js";
 import { elements, attr, applyOverrides, checkStrict } from "./svgdoc.js";
-import { check, toClassic, expand, classicTable } from "./stockmap.js";
+import { check, toClassic, expand, classicTable, roleColour } from "./stockmap.js";
 import { fieldFamilies } from "./field.js";
-import { familyAt, knobInk, lightness, isGreyish, hex, contrast } from "./colour.js";
+import { lightness, isGreyish, contrast } from "./colour.js";
 import { PRESETS } from "../presets/index.js";
 
 export function machineTheme(theme) {
@@ -99,7 +99,14 @@ export function recolourMachine(name, text, machine, probed, theme, ctx = {}) {
   const levels = [...greys].sort((a, b) => lightness(a) - lightness(b));
   const lo = levels.length ? lightness(levels[0]) : 0, hi = levels.length ? lightness(levels[levels.length - 1]) : 1;
   const place = (c) => (hi <= lo ? 1 : Math.max(0, Math.min(1, (lightness(c) - lo) / (hi - lo))));
-  const familyColour = (k, c, shift, lift = false) => { const p = Math.max(0, place(c) - (shift ? 0.3 : 0)); return knobInk(T.knobs[k], lift ? 0.35 + 0.65 * p : p, light); };
+  const familyColour = (k, c, shift, lift = false) => {
+    const t = Math.max(0, Math.min(1, place(c) - (shift ? 0.3 : 0)));
+    const u = lift ? 0.35 + 0.65 * t : t;
+    const along = Math.max(0, Math.min(1, light ? 1 - u * 0.5 : u * 0.5));
+    const stops = T.knobs[k];
+    const i = Math.max(0, Math.min(stops.length - 1, Math.round(along * (stops.length - 1))));
+    return stops[i];
+  };
   const big = (tag, name) => { const b = boxOf(tag, name); return b && (b[2] - b[0]) * (b[3] - b[1]) > 1200; };
 
   let out = text;
@@ -121,10 +128,12 @@ export function recolourMachine(name, text, machine, probed, theme, ctx = {}) {
         }
       } else if (o.locked) {
         next = C;
-      } else if (o.knob != null && isGreyish(C)) {
-        next = o.kind === "text" ? roles.BARE_TEXT[o.knob] : familyColour(o.knob, C, o.shift, a === "fill" && !light && big(tag, el.tag));
+      } else if (o.kind === "palette" || o.knob == null) {
+        next = roleColour(roles, C, a);
       } else if (isGreyish(C)) {
-        next = neutral(T, hex(C)[0]);
+        next = o.kind === "text" ? roles.BARE_TEXT[o.knob] : familyColour(o.knob, C, o.shift, a === "fill" && !light && big(tag, el.tag));
+      } else {
+        next = roleColour(roles, C, a);
       }
       return ` ${a}="${next}"`;
     });

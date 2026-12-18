@@ -6,6 +6,12 @@ import { fillSample } from "../engine/sample.js";
 const MAX = 0x7fffffff;
 const ALLOWED = new Set(["g", "rect", "circle", "ellipse", "line", "polyline", "polygon", "path", "text"]);
 
+function drive(self, driven) {
+  if (driven) return;
+  const loop = () => { if (!self.running) return; self.tick(); self.raf = requestAnimationFrame(loop); };
+  self.raf = requestAnimationFrame(loop);
+}
+
 function headerCount(text, template) {
   const tops = elements(text).filter((e) => e.parent === 0);
   const first = tops[0] && text.slice(tops[0].start, tops[0].openEnd);
@@ -37,14 +43,13 @@ function mount(machine, svg, text, template) {
 }
 
 export class Live {
-  constructor(machine, module, template, state, { player = null } = {}) {
+  constructor(machine, module, template, state, { player = null, driven = false } = {}) {
     this.machine = machine; this.template = template; this.state = state; this.module = module; this.player = player;
     this.display = player ? null : new PreviewDisplay(module);
     if (!player && machine.preview.sample) fillSample(this.display);
     this.views = new Map();
     this.f = 0; this.running = true; this.frame = null;
-    const loop = () => { if (!this.running) return; this.tick(); this.raf = requestAnimationFrame(loop); };
-    this.raf = requestAnimationFrame(loop);
+    drive(this, driven);
   }
   attach(svg, text, preview = false) {
     const view = mount(this.machine, svg, text, this.template);
@@ -108,13 +113,12 @@ export function snapshot(machine, module, text, template, frames = 12, at = null
 }
 
 export class DotLive {
-  constructor(machine, module, state) {
+  constructor(machine, module, state, { driven = false } = {}) {
     this.machine = machine; this.state = state; this.views = new Map(); this.running = true;
     this.x = new WebAssembly.Instance(module, {}).exports;
     this.x.opxy_dot_reset();
     this.down = 0;
-    const loop = () => { if (!this.running) return; this.tick(); this.raf = requestAnimationFrame(loop); };
-    this.raf = requestAnimationFrame(loop);
+    drive(this, driven);
   }
   attach(svg, _text, preview = false) {
     const p = this.machine.prefix ?? this.machine.id;
@@ -149,10 +153,9 @@ export class DotLive {
 }
 
 export class FakeLive {
-  constructor(owners, state, { header = true } = {}) {
+  constructor(owners, state, { header = true, driven = false } = {}) {
     this.owners = owners; this.state = state; this.header = header; this.views = new Map(); this.running = true; this.t0 = performance.now();
-    const loop = () => { if (!this.running) return; this.tick(); this.raf = requestAnimationFrame(loop); };
-    this.raf = requestAnimationFrame(loop);
+    drive(this, driven);
   }
   attach(svg) {
     const els = [svg, ...svg.querySelectorAll("*")];
@@ -198,11 +201,10 @@ export class FakeLive {
 }
 
 export class RigLive {
-  constructor(engine, rigs, state) {
+  constructor(engine, rigs, state, { driven = false } = {}) {
     this.engine = engine; this.rigs = rigs; this.state = state; this.views = new Map(); this.running = true;
     this.t0 = performance.now(); this.level = 0.05; this.lastNote = 0; this.jabAt = -10;
-    const loop = () => { if (!this.running) return; this.tick(); this.raf = requestAnimationFrame(loop); };
-    this.raf = requestAnimationFrame(loop);
+    drive(this, driven);
   }
   attach(svg) {
     const parts = this.rigs.map((rig) => rig.ids.map((i) => svg.querySelector(`#${this.engine}_node_${i}`)).filter(Boolean).map((el) => {
