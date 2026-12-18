@@ -1,6 +1,6 @@
 import { PRESETS, currentId } from "../presets/index.js";
 import { recolourStock, deriveRoles, neutral, cleanTheme, cleanTags, cleanOverride, PALETTE_SLOTS } from "../engine/theme.js";
-import { universal, SKIP, classicTable, OWN_ALL, shape, sameShape } from "../engine/stockmap.js";
+import { universal, SKIP, classicTable, OWN_ALL, shape, sameShape, undoThemePaints } from "../engine/stockmap.js";
 import { fieldColours, fieldFamilies, readFieldColours, setFieldColours } from "../engine/field.js";
 import FIELD_ENGINES from "../../vendor/open-xy/field-engines.json";
 import { stockOwnership, ownerOf } from "../engine/ownership.js";
@@ -103,7 +103,14 @@ function cleanMachine(name) {
   }
   return cleanCache.get(key);
 }
-const srcOf = (name) => S.sim?.get(name) ?? cleanMachine(name) ?? S.xy.get(name) ?? (machineOf(name) ? Kit.composed(S.kit, machineOf(name)) : null);
+const srcOf = (name) => {
+  if (S.sim?.has(name)) return S.sim.get(name);
+  const clean = cleanMachine(name);
+  if (clean) return clean;
+  const dev = S.xy.get(name);
+  if (dev) return undoThemePaints(dev);
+  return machineOf(name) ? Kit.composed(S.kit, machineOf(name)) : null;
+};
 const recolouredOnXY = () => new Map([...S.xy.keys()].flatMap((n) => { const c = cleanMachine(n); return c ? [[n, c]] : []; }));
 const FIELD_TITLES = new Map(FIELD_ENGINES.map((e) => [e.id + ".svg", e.title]));
 const fieldEngineName = (n) => FIELD_TITLES.get(n) ?? "Field " + n.replace(/^field/, "").replace(/\.svg$/, "");

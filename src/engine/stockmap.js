@@ -46,6 +46,20 @@ const round3 = (x) => Math.round(x * 1000) / 1000;
 let paintOrigins = new Map();
 let paintNear = [];
 export function registerPaintOrigins(map, near = []) { paintOrigins = map; paintNear = near; }
+const STOCK_GREY = new Map([[0x00, "#000000"], [0x19, "#191919"], [0x32, "#323232"], [0x4b, "#4B4B4B"], [0x64, "#646464"], [0x7d, "#7D7D7D"], [0x96, "#969696"], [0xaf, "#AFAFAF"], [0xcd, "#CDCDCD"], [0xff, "#FFFFFF"]]);
+const STOCK_STOP = ["#191919", "#323232", "#646464", "#969696", "#CDCDCD"];
+export function stockGrey(c) {
+  c = expand(c);
+  const origin = paintOrigins.get(c) ?? nearOrigin(c);
+  if (!origin) return null;
+  if (origin.level != null) return STOCK_GREY.get(origin.level) ?? null;
+  if (origin.i != null) return STOCK_STOP[origin.i] ?? null;
+  return null;
+}
+export function undoThemePaints(svg) {
+  if (!svg) return svg;
+  return svg.replace(/#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})\b/g, (m) => stockGrey(m) ?? m);
+}
 function rampAtLevel(R, level) {
   let best = R.RAMP[0];
   for (const e of R.RAMP) if (Math.abs(e[0] - level) < Math.abs(best[0] - level)) best = e;
