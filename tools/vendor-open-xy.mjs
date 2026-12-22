@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { readCatalog } from "./open-xy-catalog.mjs";
 
 const root = process.argv[2];
 const out = "vendor/open-xy";
@@ -36,11 +37,11 @@ const stockOut = JSON.stringify(stock, null, 0) + "\n";
 writeFileSync(join(out, "stock-display.json"), stockOut);
 record("profiles/opxy-1.2.1.json", "stock-display.json", profSrc, stockOut);
 
-const catSrc = readFileSync(join(root, "catalog/machines.json"));
-const machines = JSON.parse(catSrc).machines.map((m) => ({ id: m.id, kind: m.kind, status: m.status, repository: m.repository }));
+const catalog = readCatalog(root);
+const machines = catalog.machines.map((m) => ({ id: m.id, kind: m.kind, status: m.status, repository: m.repository }));
 const catOut = JSON.stringify(machines, null, 0) + "\n";
 writeFileSync(join(out, "machines.json"), catOut);
-record("catalog/machines.json", "machines.json", catSrc, catOut);
+record(catalog.from, "machines.json", catalog.bytes, catOut);
 
 for (const f of ["display.mjs", "controls.mjs", "graphics.mjs"]) {
   const src = readFileSync(join(root, "sdk/browser", f));

@@ -2,11 +2,12 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { readCatalog } from "./open-xy-catalog.mjs";
 const root = process.argv[2], out = "vendor/open-field";
 mkdirSync(out, { recursive: true });
 const commit = execFileSync("git", ["-C", root, "rev-parse", "HEAD"]).toString().trim();
 const dir = join(root, "catalog/packs");
-const xyIds = new Set(JSON.parse(readFileSync(join(process.argv[3], "catalog/machines.json"), "utf8")).machines.map((m) => m.id));
+const xyIds = new Set(readCatalog(process.argv[3]).machines.map((m) => m.id));
 const packs = readdirSync(dir).filter((f) => f.endsWith(".json")).sort().map((f) => {
   const p = JSON.parse(readFileSync(join(dir, f), "utf8"));
   return { id: p.id, author: p.author, status: p.status, repository: p.repository ?? null, commit: p.commit ?? null,

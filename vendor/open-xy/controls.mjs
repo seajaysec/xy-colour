@@ -1,4 +1,136 @@
-const DIVISIONS = ['1/32', '1/32 dotted', '1/16', '1/16 dotted', '1/8', '1/8 dotted', '1/4', '1/2'];
+const DIVISIONS = ["1/32", "1/32 dotted", "1/16", "1/16 dotted", "1/8", "1/8 dotted", "1/4", "1/2"];
+export const HARDWARE = freeze({
+  "constants": {
+    "EffectStateBytes": 476,
+    "EffectBufferedStateBytes": 472,
+    "EffectStateAlignment": 4,
+    "EffectBufferBytes": 524288,
+    "MaxTones": 8,
+    "PlayerStateBytes": 2048,
+    "ProjectStateBytes": 1024,
+    "GlobalStateBytes": 2048,
+    "TrackSavedBytes": 8192,
+    "TicksPerQuarter96": 96,
+    "StockTicksPerQuarter": 1920,
+    "PlayerStepsPerQuarter": 240,
+    "TempoScale": 10,
+    "SampleRate": 44100,
+    "BlockFrames": 64,
+    "MiddleC": 60,
+    "StockVoiceLevel": 67108863,
+    "VoiceShift": 3,
+    "BlockRateMilliHz": 689063,
+    "InstrumentTracks": 8,
+    "AllTracks": 16,
+    "TrackWords": 58,
+    "DrumHitMixWord": 36,
+    "DrumHitHandleWord": 37,
+    "DrumHitPanWord": 38
+  },
+  "divisionUnits": [
+    2,
+    3,
+    4,
+    6,
+    8,
+    12,
+    16,
+    32
+  ],
+  "keys": {
+    "Metronome": 1,
+    "M1": 6,
+    "M2": 7,
+    "M3": 8,
+    "M4": 9,
+    "ClickDarkGray": 10,
+    "ClickMidGray": 11,
+    "ClickLightGray": 12,
+    "ClickWhite": 13,
+    "Sample": 23,
+    "Record": 50,
+    "Minus": 53,
+    "Plus": 54,
+    "None": 256
+  },
+  "encoders": {
+    "DarkGray": 0,
+    "MidGray": 1,
+    "LightGray": 2,
+    "White": 3
+  },
+  "tracks": {
+    "Track1": 0,
+    "Track2": 1,
+    "Track3": 2,
+    "Track4": 3,
+    "Track5": 4,
+    "Track6": 5,
+    "Track7": 6,
+    "Track8": 7,
+    "Brain": 8,
+    "PunchInFx": 9,
+    "ExternalMidi": 10,
+    "ExternalCv": 11,
+    "ExternalAudio": 12,
+    "Tape": 13,
+    "FxI": 14,
+    "FxII": 15
+  },
+  "stock_engines": {
+    "Sampler": 2,
+    "DrumSampler": 3,
+    "Multisampler": 30,
+    "TypeSampler": "sampler",
+    "TypeDrum": "drum",
+    "TypeDrumline": "drumline",
+    "TypeOrgan": "organ",
+    "TypeEpiano": "epiano",
+    "TypePrism": "prism",
+    "TypeHardsync": "hardsync",
+    "TypeDissolve": "dissolve",
+    "TypeAxis": "axis",
+    "TypeWavetable": "wavetable",
+    "TypeSimple": "simple",
+    "TypeMidi": "midi",
+    "TypeMultisampler": "multisampler",
+    "TypeDelay": "delay",
+    "TypeReverb": "reverb",
+    "TypeChorus": "chorus",
+    "TypePhaser": "phaser",
+    "TypeDist": "dist",
+    "TypeLofi": "lofi",
+    "TypeArpeggio": "arpeggio",
+    "TypeHold": "hold",
+    "TypeMaestro": "maestro"
+  },
+  "track_parameters": {
+    "EngineControl1": 0,
+    "EngineControl2": 1,
+    "EngineControl3": 2,
+    "EngineControl4": 3,
+    "EngineControl5": 4,
+    "EngineControl6": 5,
+    "EngineControl7": 6,
+    "EngineControl8": 7,
+    "AmpAttack": 8,
+    "AmpDecay": 9,
+    "AmpSustain": 10,
+    "AmpRelease": 11,
+    "PlayMode": 12,
+    "EngineVolume": 15,
+    "FilterCutoff": 16,
+    "FilterResonance": 17,
+    "FilterEnvelopeAmount": 18,
+    "FilterKeyAmount": 19,
+    "FxISend": 22,
+    "FxIISend": 23,
+    "FilterAttack": 32,
+    "FilterDecay": 33,
+    "FilterSustain": 34,
+    "FilterRelease": 35
+  }
+});
 function freeze(value) {
   if (value && typeof value === 'object') {
     for (const child of Object.values(value)) freeze(child);
@@ -83,6 +215,29 @@ function effectShiftWord(parameter, value) {
   return physicalValue(parameter.mapping, value) * bucket + Math.floor(bucket / 2);
 }
 
+export function parameterCaption(p, word) {
+  const x = Math.max(0, word);
+  if (p.absent || p.caption === 'custom') return '';
+  if (p.caption === 'enumLabel') {
+    const labels = p.mapping.labels;
+    const label = labels[Math.floor((x >>> 16) * labels.length / 32768)];
+    return label.label ?? label;
+  }
+  if (p.caption === 'division') return DIVISIONS[x >>> 28];
+  if (!p.caption || p.caption === 'stock00to99') return String(Math.floor((x >>> 8) * 100 / 8388608)).padStart(2, '0');
+  const d = 2147483647n;
+  const at = BigInt(x) * BigInt(p.samples.length - 1);
+  const i = Number(at / d);
+  const a = BigInt(p.samples[i]);
+  const b = BigInt(p.samples[i + 1] ?? p.samples[i]);
+  const n = a + ((b - a) * (at % d) + d / 2n) / d;
+  const digits = String(n < 0n ? -n : n).padStart(p.precision + 1, '0');
+  const number = p.precision ? digits.slice(0, -p.precision) + '.' + digits.slice(-p.precision) : digits;
+  const suffix = {none: '', hz: ' Hz', ms: ' ms', s: ' s', db: ' dB', cents: 'c', semitones: ' st',
+                  percent: '%', ratio: ':1', bpm: ' BPM'};
+  return (n < 0n ? '-' : p.sign === 'always' ? '+' : '') + number + (p.caption === 'valueWithUnit' ? suffix[p.unit] : '');
+}
+
 export function createControls(input, { kind } = {}) {
   const descriptor = freeze(input);
   const parameters = descriptor.parameters;
@@ -106,6 +261,7 @@ export function createControls(input, { kind } = {}) {
     const parameter = parameters.find(p => p.id === id) ?? shifted.find(p => p.id === id);
     if (!parameter) throw new Error('Unknown control');
     if (!parameters.includes(parameter)) value = { [id]: shiftWord(parameter, value[id] ?? parameter.default) / 0x7fffffff };
+    if (descriptor.schema === 2) return parameterCaption(parameter, Math.round(value[id] * 0x7fffffff));
     const v = physicalValue(parameter.mapping, value[id]);
     if (parameter.display === 'enum') return parameter.mapping.labels[v];
     if (parameter.display === 'ratio') return `${v.toFixed(1)}:1`;
