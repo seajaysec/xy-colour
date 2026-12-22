@@ -3,10 +3,11 @@ from pathlib import Path
 CXX = os.environ.get('CXX', 'clang++')
 root, work, out_json = (Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(sys.argv[3]))
 sys.path.insert(0, str(root))
+from tooling import catalog as C
 from tooling import preview as P
 from tooling.machines import machine_at
 from tooling.adapters import generate_display
-catalog = json.loads((root / 'catalog/machines.json').read_text())['machines']
+catalog = C.load()
 kit_has = set()
 kit_path = Path(sys.argv[4]) if len(sys.argv) > 4 else None
 only = set(sys.argv[5].split(',')) if len(sys.argv) > 5 else None
@@ -39,7 +40,7 @@ def sample(m, mdir):
     generate_display(out, definition=d, kind='sample')
     disp = d['resources']['display']
     ext = P.extended_display(disp)
-    units = [*(mm.root / s for s in mm.sources), root / 'sdk/platform/blackfin/memory.cpp', *P.float_maths(d), out / 'display_binding.cpp', root / ('sdk/host/display_preview_extended.cpp' if ext else 'sdk/host/display_preview.cpp')]
+    units = [*(mm.root / s for s in mm.sources), root / 'sdk/platform/blackfin/memory.cpp', *P.float_maths(d), out / 'display_binding.cpp', root / ('sdk/host/DisplayPreviewExtended.cpp' if ext else 'sdk/host/DisplayPreview.cpp')]
     paths = [root, root / 'sdk/include', root / 'sdk/platform/blackfin/freestanding', mm.root, *(mm.root / x for x in mm.includes), out]
     P.link_wasm(CXX, out, units, paths, P.DISPLAY_EXPORTS + (P.EXTENDED_EXPORTS if ext else ()))
     return ((out / 'engine.wasm').read_bytes(), P.graphics_metadata(mm), d)

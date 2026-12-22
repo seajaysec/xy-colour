@@ -31,7 +31,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: work
-          key: previews-${{ hashFiles('open-xy/catalog/machines.json') }}
+          key: previews-${{ hashFiles('open-xy/catalog/machines/*.json') }}
           restore-keys: previews-
       - run: uv run --no-project --with numpy==2.3.5 python tools/build-previews.py open-xy work public/extra-previews.json kit.json
         env:
