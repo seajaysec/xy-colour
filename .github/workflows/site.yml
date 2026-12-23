@@ -37,6 +37,7 @@ jobs:
         env:
           CXX: clang++
       - run: npm ci && npm run build
+      - run: node tools/check-site.mjs dist
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
