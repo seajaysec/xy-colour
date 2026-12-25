@@ -13,7 +13,7 @@ main { max-width: 1180px; margin: 0 auto; padding: max(1.2rem, env(safe-area-ins
 .modules, .holds { align-self: start; }
 .modules { grid-area: modules; display: grid; grid-template-columns: repeat(4, 1fr); gap: .7rem; }
 .knobs { grid-area: knobs; display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
-.holds { grid-area: holds; display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
+.holds { grid-area: holds; display: grid; grid-template-columns: repeat(4, 1fr); gap: .7rem; }
 
 .key { display: grid; gap: .3rem; justify-items: center; min-width: 0; background: none; border: 0; padding: 0; color: var(--ink); font: inherit; cursor: pointer; touch-action: none; }
 .key .cap { display: grid; place-items: center; width: 100%; height: 50px; border-radius: 8px; background: #3a3a40; border: 1.5px solid #55555d; box-shadow: 0 3px 0 #131316; font-weight: 750; }
@@ -27,14 +27,12 @@ main { max-width: 1180px; margin: 0 auto; padding: max(1.2rem, env(safe-area-ins
 .knob.down .cap { background: var(--k); }
 .knob .job, .knob .job:empty { display: block; color: var(--ink); font-weight: 650; min-height: 2.4em; }
 .key:focus-visible { outline: none; }
-.key:focus-visible .cap, .btn:focus-within, .btn:focus-visible, select:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 3px; }
+.key:focus-visible .cap, .btn:focus-within, .btn:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 3px; }
 
 .say { margin: 0; font-size: 20px; font-weight: 650; min-height: 1.4em; text-align: center; }
 .bench { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: center; align-items: center; }
-.btn, select { font: inherit; font-weight: 650; min-height: 44px; display: inline-flex; align-items: center; padding: .3rem 1rem; border-radius: 999px; border: 1.5px solid #6a5e76; background: #2c2534; color: var(--ink); cursor: pointer; }
+.btn { font: inherit; font-weight: 650; min-height: 44px; display: inline-flex; align-items: center; padding: .3rem 1rem; border-radius: 999px; border: 1.5px solid #6a5e76; background: #2c2534; color: var(--ink); cursor: pointer; }
 .btn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.pick { display: flex; align-items: center; gap: .5rem; color: var(--dim); }
-select { max-width: 13rem; }
 .keys { margin: .4rem auto 0; border-spacing: .9rem .25rem; font-size: 14px; color: var(--dim); }
 .keys caption { font-weight: 700; color: var(--ink); }
 .keys th { text-align: right; font-weight: 500; }

@@ -12,8 +12,6 @@
 <main>
   <div class="unit" id="unit">
     <div class="glass" id="glass" role="img" aria-label="The screen">
-      <div class="view" id="view"></div>
-      <div class="view small" id="view1"></div><div class="view small" id="view2"></div><div class="view small" id="view3"></div>
       <svg id="face" viewBox="0 0 480 222" aria-hidden="true"></svg>
     </div>
     <div class="modules" id="modules"></div>
@@ -22,7 +20,6 @@
   </div>
   <p class="say" id="say" role="status" aria-live="polite"></p>
   <div class="bench">
-    <label class="pick">Screen <select id="screen"></select></label>
     <label class="btn"><input type="file" id="open" accept=".json,.svg" multiple>Open a pack</label>
     <button class="btn" id="keep">Save the pack</button>
     <button class="btn" id="again">Start again</button>
@@ -31,7 +28,7 @@
     <tr><th>Knobs, up and down</th><td><kbd>Q</kbd><kbd>A</kbd></td><td><kbd>W</kbd><kbd>S</kbd></td><td><kbd>E</kbd><kbd>D</kbd></td><td><kbd>R</kbd><kbd>F</kbd></td></tr>
     <tr><th>Push a knob</th><td><kbd>1</kbd></td><td><kbd>2</kbd></td><td><kbd>3</kbd></td><td><kbd>4</kbd></td></tr>
     <tr><th>M1 to M4</th><td><kbd>Z</kbd></td><td><kbd>X</kbd></td><td><kbd>C</kbd></td><td><kbd>V</kbd></td></tr>
-    <tr><th>Shift, COM</th><td><kbd>Shift</kbd></td><td><kbd>Space</kbd></td><td></td><td></td></tr>
+    <tr><th>Shift, minus, plus, COM</th><td><kbd>Shift</kbd></td><td><kbd>-</kbd></td><td><kbd>=</kbd></td><td><kbd>Space</kbd></td></tr>
   </table>
 </main>
 <script type="module" src="/src/device/main.js"></script>

@@ -5,7 +5,7 @@ import { fieldColours, fieldFamilies, readFieldColours, setFieldColours } from "
 import FIELD_ENGINES from "../../vendor/open-xy/field-engines.json";
 import { stockOwnership, ownerOf } from "../engine/ownership.js";
 import { elements, keyOf, find, checkStrict, attr } from "../engine/svgdoc.js";
-import { contrast, lightness, oklab, isGreyish, hex, mix } from "../engine/colour.js";
+import { contrast, lightness, oklab, isGreyish, hex, mix, rampFromBackground, GREY_FAMILY } from "../engine/colour.js";
 import { recolourMachine, machineOwnership } from "../engine/machine.js";
 import { recolourFieldEngine, fieldEngineOwnership, withFieldColours } from "../engine/fieldengines.js";
 import { meadowPort } from "../engine/related.js";
@@ -14,7 +14,7 @@ import STOCK_NAMES from "../../vendor/open-xy/stock-display.json";
 import MACHINES from "../../vendor/open-xy/machines.json";
 import * as store from "./store.js";
 import { el, draw, groundOf } from "./draw.js";
-import { FORMAT, newId, readPack, packFile, ownLayout } from "./pack.js";
+import { FORMAT, newId, readPack, packFile, ownLayout, cleanLooks } from "./pack.js";
 import { download } from "./zip.js";
 import * as device from "./device.js";
 import * as Kit from "./kit.js";
@@ -38,6 +38,7 @@ const S = {
   device: new Map(),
   painted: {},
   themes: [],
+  looks: undefined,
   layout: undefined,
   global: "palette-tide",
   picks: {},
@@ -61,10 +62,10 @@ const connected = () => S.xy.size > 0;
 let kitFailed = false;
 let heldUntil = 0;
 const status = (t, { hold = false } = {}) => { $("status").textContent = t; if (hold) heldUntil = Date.now() + 8000; };
-const save = async () => { record();  await store.put("themes", S.themes); await store.put("layout", S.layout ?? {}); await store.put("global", S.global); await store.put("picks", S.picks); await store.put("tags", S.tags); };
+const save = async () => { record();  await store.put("themes", S.themes); await store.put("layout", S.layout ?? {}); await store.put("looks", S.looks); await store.put("global", S.global); await store.put("picks", S.picks); await store.put("tags", S.tags); };
 
 const steps = { past: [], future: [], now: null, at: 0 };
-const stateNow = () => JSON.stringify({ themes: S.themes, layout: S.layout, global: S.global, picks: S.picks, tags: S.tags });
+const stateNow = () => JSON.stringify({ themes: S.themes, layout: S.layout, looks: S.looks, global: S.global, picks: S.picks, tags: S.tags });
 function record() {
   const s = stateNow();
   if (steps.now === null) { steps.now = s; return; }
@@ -76,9 +77,9 @@ function record() {
 }
 function stepTo(s) {
   const d = JSON.parse(s);
-  S.themes = d.themes; S.layout = d.layout; S.global = d.global; S.picks = d.picks; S.tags = d.tags;
+  S.themes = d.themes; S.layout = d.layout; S.looks = d.looks; S.global = d.global; S.picks = d.picks; S.tags = d.tags;
   steps.now = s; steps.at = 0; cache.clear();
-  store.put("themes", S.themes); store.put("layout", S.layout ?? {}); store.put("global", S.global); store.put("picks", S.picks); store.put("tags", S.tags);
+  store.put("themes", S.themes); store.put("layout", S.layout ?? {}); store.put("looks", S.looks); store.put("global", S.global); store.put("picks", S.picks); store.put("tags", S.tags);
   refresh(); drawUndo();
 }
 function undo() { if (!steps.past.length) return; steps.future.push(steps.now); stepTo(steps.past.pop()); status("Undone."); }
@@ -1122,11 +1123,6 @@ function roleOf(tag, attrName, shownColour, knob, t) {
 }
 
 const shadesOf = (c) => [mix(c, "#000000", 0.72), mix(c, "#000000", 0.38), c.toUpperCase(), mix(c, "#FFFFFF", 0.38), mix(c, "#FFFFFF", 0.75)].map((x) => x.toUpperCase());
-function rampFromBackground(c) {
-  const bg = c.toUpperCase(), ink = lightness(bg) >= 0.5 ? "#000000" : "#FFFFFF";
-  return { bg, mid: mix(bg, ink, 0.42), fg: mix(bg, ink, 0.78) };
-}
-const GREY_FAMILY = ["#101010", "#3A3A3A", "#7A7A7A", "#C8C8C8", "#F4F4F4"];
 
 function applyMode() {
   const simple = S.mode !== "advanced";
@@ -1181,7 +1177,7 @@ function setLook(look) {
   cache.clear();
   drawStage();
 }
-const wholeWells = (t) => t.knobs ? [0, 1, 2, 3].map((k) => { const e = Layout.placeAt(S, t, null, k); return Layout.shift(t.knobs[e.set], e)[2]; })
+const wholeWells = (t) => t.knobs ? [0, 1, 2, 3].map((k) => { const e = Layout.placeAt(S, t, null, k); return Layout.dress(t.knobs[e.set], { ...e, turn: 0 })[2]; })
   : (t.base === "stock" ? [0, 1, 2, 3].map(() => GREY_FAMILY) : familiesOf(t)).map((f) => f[2]);
 function paintBoard(e) {
   if (!rampWells?.rows) return;
@@ -1508,7 +1504,7 @@ function scopeRows(name) {
     out.push(row);
   };
   if (Layout.isArranged(S, t, name) || Layout.arrangedIn(t, name) === "own") pick("Layout", Layout.arrangedIn(t, name), (e, id) => Layout.arrangeIn(S, e, name, id));
-  const painted = [0, 1, 2, 3].filter((k) => { const e = Layout.placeAt(S, t, name, k); return e.exact || e.hue || e.strength || e.light; });
+  const painted = [0, 1, 2, 3].filter((k) => { const e = Layout.placeAt(S, t, name, k); return e.exact || e.hue || e.strength || e.light || e.each; });
   if (painted.length) pick("Colours", painted.every((k) => Layout.paintedIn(S, t, name, k) === "shared") ? "shared" : "own", (e, id) => painted.forEach((k) => Layout.paintIn(S, e, name, k, id)));
   if (out.length && name) {
     const see = el("button", { type: "button", className: "btn small quiet", textContent: "See it in every theme" });
@@ -2179,8 +2175,8 @@ $("pull").onclick = async () => {
 };
 
 function installPack(d) {
-  const { themes: added, layout } = readPack(d);
-  S.themes = added; S.layout = layout; S.compare = null;
+  const { themes: added, layout, looks } = readPack(d);
+  S.themes = added; S.layout = layout; S.looks = looks; S.compare = null;
   const ids = added.map((t) => t.id);
   const ref = (r) => (Number.isInteger(r) && ids[r] ? ids[r] : typeof r === "string" && PRESETS.some((p) => p.id === currentId(r)) ? currentId(r) : null);
   S.picks = {};
@@ -2388,6 +2384,7 @@ $("restore").onclick = async (e) => {
   S.themes = ((await store.get("themes")) ?? []).flatMap((t) => { try { return [{ ...cleanTheme(t), id: t.id, user: true, group: "Mine", ...(t.from ? { from: t.from } : {}), ...(typeof t.spreadFrom === "string" ? { spreadFrom: t.spreadFrom } : {}) }]; } catch { return []; } });
   const layout = await store.get("layout");
   S.layout = Layout.cleanLayout(layout) ?? undefined;
+  S.looks = cleanLooks(await store.get("looks"));
   if (!layout) for (const t of S.themes) if (!t.layout) Layout.readArrangement(S, t);
   S.global = currentId((await store.get("global")) ?? "palette-tide");
   S.picks = {};

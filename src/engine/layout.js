@@ -6,10 +6,15 @@ const mod = (n, m) => ((n % m) + m) % m;
 export const rotate = (list, n = 1) => list.map((_, i) => list[mod(i + n, list.length)]);
 const same = (a, b) => a.length === b.length && a.every((c, i) => c.toUpperCase() === b[i].toUpperCase());
 const plain = (k) => ({ set: k, turn: 0 });
-const hasPaint = (e) => !!e && PAINT.some((f) => e[f]);
-const paintOf = (e) => Object.fromEntries(PAINT.filter((f) => e?.[f]).map((f) => [f, e[f]]));
+const numbers = (e) => Object.fromEntries(PAINT.filter((f) => e?.[f]).map((f) => [f, e[f]]));
+const paintOf = (e) => {
+  const each = e?.each?.map((x) => { const one = numbers(x); return Object.keys(one).length ? one : null; });
+  return { ...numbers(e), ...(each?.some(Boolean) ? { each } : {}) };
+};
+const hasPaint = (e) => Object.keys(paintOf(e)).length > 0;
+const samePaint = (a, b) => { const flat = (e) => JSON.stringify([e, ...(e?.each ?? Array(5).fill(null))].map((x) => PAINT.map((f) => x?.[f] ?? 0))); return flat(a) === flat(b); };
 
-function shown(L, C, h) {
+export function shown(L, C, h) {
   const at = (c) => [L, c * Math.cos(h), c * Math.sin(h)];
   const fits = (c) => { const back = oklab(fromOklab(at(c))); return Math.hypot(...back.map((v, i) => v - at(c)[i])) < 0.012; };
   if (fits(C)) return fromOklab(at(C));
@@ -17,14 +22,19 @@ function shown(L, C, h) {
   for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (fits(m)) lo = m; else hi = m; }
   return fromOklab(at(lo));
 }
+export const isGrey = (fam) => fam.every((c) => { const [, a, b] = oklab(c); return Math.hypot(a, b) < 0.02; });
 export function shift(fam, { hue = 0, strength = 0, light = 0 } = {}) {
   if (!hue && !strength && !light) return fam;
+  const grey = isGrey(fam);
   return fam.map((c) => {
-    const [L, a, b] = oklab(c);
-    return shown(light >= 0 ? L + (1 - L) * light : L * (1 + light), Math.hypot(a, b) * (1 + strength), Math.atan2(b, a) + (hue * Math.PI) / 180);
+    const [L, a, b] = oklab(c), turn = (hue * Math.PI) / 180;
+    return shown(light >= 0 ? L + (1 - L) * light : L * (1 + light), grey ? Math.max(0, strength) * 0.12 : Math.hypot(a, b) * (1 + strength), grey ? turn : Math.atan2(b, a) + turn);
   });
 }
-const dress = (fam, e) => shift(e.turn ? rotate(fam, e.turn) : fam, e);
+export const dress = (fam, e) => {
+  if (e.each) fam = fam.map((c, i) => (e.each[i] ? shift([c], e.each[i])[0] : c));
+  return shift(e.turn ? rotate(fam, e.turn) : fam, e);
+};
 
 export function difference(from, to) {
   let best = null;
@@ -55,7 +65,7 @@ const exactOf = (theme, name) => (name == null ? null : theme.screens?.[name]?.k
 export function placeAt(pack, theme, name, k) {
   const own = rowOf(theme.layout, name)?.[k], exact = exactOf(theme, name)?.[k];
   if (exact) return { exact, set: k, turn: own?.turn ?? 0, ...paintOf(own) };
-  const all = own?.set != null ? null : rowOf(pack.layout, name)?.[k], from = PAINT.some((f) => own?.[f] != null) ? own : all;
+  const all = own?.set != null ? null : rowOf(pack.layout, name)?.[k], from = own?.each || PAINT.some((f) => own?.[f] != null) ? own : all;
   return { set: own?.set ?? all?.set ?? k, turn: own?.turn ?? all?.turn ?? 0, ...paintOf(from) };
 }
 export function setsOn(pack, theme, name = null) {
@@ -76,7 +86,7 @@ export function paintedIn(pack, theme, name, k) {
   const shared = rowOf(pack.layout, name)?.[k];
   if (!hasPaint(shared)) return "own";
   const mine = asChange(pack, theme, name, k);
-  return PAINT.every((f) => (mine[f] ?? 0) === (shared[f] ?? 0)) ? "shared" : "own";
+  return samePaint(mine, shared) ? "shared" : "own";
 }
 export const isArranged = (pack, theme, name) => PLACES.some((k) => { const e = placeAt(pack, theme, name, k); return !e.exact && (e.set !== k || e.turn); });
 export const isTouched = (pack, theme, name) => isArranged(pack, theme, name) || PLACES.some((k) => { const e = placeAt(pack, theme, name, k); return e.exact || hasPaint(e); });
@@ -154,19 +164,27 @@ export function turnShades(pack, theme, name, k, n = 1) {
   row[k] = { ...row[k], ...(exactOf(theme, name)?.[k] ? {} : { set: now.set }), turn: mod(now.turn + n, 5) };
   tidy(own ? theme : pack, !own);
 }
-export function paint(pack, theme, name, k, change) {
+export function useSet(pack, theme, name, k, set) {
+  dropExact(theme, name, k);
+  const own = arrangedIn(theme, name) === "own", row = rowIn(own ? theme : pack, name);
+  row[k] = { ...row[k], set: mod(set, 4), turn: placeAt(pack, theme, name, k).turn };
+  tidy(theme, false); tidy(pack, true);
+}
+export function paint(pack, theme, name, k, change, shade = null) {
   const now = placeAt(pack, theme, name, k), was = paintedIn(pack, theme, name, k);
   const own = !!now.exact || was === "own" || arrangedIn(theme, name) === "own", row = rowIn(own ? theme : pack, name);
-  const next = { ...paintOf(now), ...change };
-  next.hue = mod(Math.round(next.hue ?? 0) + 180, 360) - 180;
-  next.strength = Math.max(-1, Math.min(2, Math.round((next.strength ?? 0) * 100) / 100));
-  next.light = Math.max(-1, Math.min(1, Math.round((next.light ?? 0) * 100) / 100));
+  const next = paintOf(now);
+  if (shade == null) Object.assign(next, held({ ...next, ...change }));
+  else { const i = mod(shade + now.turn, 5), each = [...(next.each ?? Array(5).fill(null))]; each[i] = held({ ...each[i], ...change }); next.each = each; }
   row[k] = { ...bare(row[k]), ...paintOf(next) };
   if (own && !hasPaint(next) && !now.exact && hasPaint(rowOf(pack.layout, name)?.[k])) row[k].hue = 0;
   if (own && was === "shared") sharePaint(pack, theme, name, k);
   tidy(theme, false); tidy(pack, true);
 }
-const bare = (e) => { const out = { ...e }; for (const f of PAINT) delete out[f]; return out; };
+const held = (e) => ({ hue: mod(Math.round(e.hue ?? 0) + 180, 360) - 180,
+  strength: Math.max(-1, Math.min(2, Math.round((e.strength ?? 0) * 100) / 100)),
+  light: Math.max(-1, Math.min(1, Math.round((e.light ?? 0) * 100) / 100)) });
+const bare = (e) => { const out = { ...e }; delete out.each; for (const f of PAINT) delete out[f]; return out; };
 function sharePaint(pack, theme, name, k) {
   const shared = rowIn(pack, name);
   shared[k] = { ...bare(shared[k]), ...paintOf(asChange(pack, theme, name, k)) };
@@ -237,7 +255,7 @@ export function setExact(theme, name, k, fam) {
 export function setWhole(pack, theme, k, fam) {
   const { set } = placeAt(pack, theme, null, k), own = theme.layout?.all?.[k];
   theme.knobs[set] = fam;
-  if (own) { for (const f of PAINT) delete own[f]; tidy(theme, false); }
+  if (own) { theme.layout.all[k] = bare(own); tidy(theme, false); }
 }
 
 export function readArrangement(pack, theme) {
@@ -280,16 +298,18 @@ export function flattened(pack, theme) {
 const SCREEN = /^[\w.-]{1,120}\.svg$/, BAD = new Set(["__proto__", "constructor", "prototype"]);
 export function cleanLayout(l) {
   if (l == null || typeof l !== "object") return null;
-  const row = (r) => {
-    if (!Array.isArray(r) || r.length !== 4) return null;
-    const out = r.map((e) => {
+  const place = (e, deep = true) => {
       if (!e || typeof e !== "object") return null;
       const one = {}, num = (f, lo, hi) => { if (Number.isFinite(e[f]) && e[f] >= lo && e[f] <= hi && e[f]) one[f] = e[f]; };
       if (Number.isInteger(e.set) && e.set >= 0 && e.set < 4) one.set = e.set;
       if (Number.isInteger(e.turn) && e.turn >= 0 && e.turn < 5) one.turn = e.turn;
       num("hue", -180, 180); if (e.hue === 0) one.hue = 0; num("strength", -1, 2); num("light", -1, 1);
+      if (deep && Array.isArray(e.each) && e.each.length === 5) { const each = e.each.map((x) => (x && typeof x === "object" ? numbers(place(x, false)) : null)); if (each.some((x) => x && Object.keys(x).length)) one.each = each.map((x) => (x && Object.keys(x).length ? x : null)); }
       return Object.keys(one).length ? one : null;
-    });
+  };
+  const row = (r) => {
+    if (!Array.isArray(r) || r.length !== 4) return null;
+    const out = r.map((e) => place(e));
     return out.some(Boolean) ? out : null;
   };
   const out = {}, all = row(l.all), screens = {};

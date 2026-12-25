@@ -90,3 +90,9 @@ export function nudge(c) {
   if (v.some((x) => x + d < 0 || x + d > 255)) d = -d;
   return "#" + v.map((x) => Math.max(0, Math.min(255, x + d)).toString(16).padStart(2, "0")).join("").toUpperCase();
 }
+
+export function rampFromBackground(c) {
+  const bg = c.toUpperCase(), ink = lightness(bg) >= 0.5 ? "#000000" : "#FFFFFF";
+  return { bg, mid: mix(bg, ink, 0.42), fg: mix(bg, ink, 0.78) };
+}
+export const GREY_FAMILY = ["#101010", "#3A3A3A", "#7A7A7A", "#C8C8C8", "#F4F4F4"];
