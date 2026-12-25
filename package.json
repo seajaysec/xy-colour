@@ -1,11 +1,11 @@
 {
   "name": "xy-colour",
-  "version": "0.7.9",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --port 5179",
-    "build": "vite build && node tools/single-file.mjs"
+    "build": "vite build && vite build --mode device && node tools/single-file.mjs"
   },
   "devDependencies": {
     "vite": "^8.3.5"

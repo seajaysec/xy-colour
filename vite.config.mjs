@@ -40,6 +40,7 @@ export default defineConfig(({ mode }) => {
     },
   },
   base: "./",
-  build: { target: "es2022", assetsInlineLimit: 100000000 },
+  publicDir: mode === "ios" || mode === "device" ? false : "public",
+  build: { target: "es2022", assetsInlineLimit: 100000000, ...(mode === "device" ? { emptyOutDir: false, rollupOptions: { input: "device/index.html" } } : {}) },
   };
 });

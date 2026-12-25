@@ -18,7 +18,9 @@ function layout(g) {
 const b64 = (s) => (typeof Buffer !== "undefined" ? new Uint8Array(Buffer.from(s, "base64")) : Uint8Array.from(atob(s), (c) => c.charCodeAt(0)));
 
 export async function compile(machine) {
-  return WebAssembly.compile(b64(machine.preview.wasm));
+  const code = machine.preview.wasm;
+  if (code.endsWith(".wasm")) return WebAssembly.compile(await (await fetch(code)).arrayBuffer());
+  return WebAssembly.compile(b64(code));
 }
 
 function run(module, machine, params, shift) {

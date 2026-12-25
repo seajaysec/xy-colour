@@ -1,6 +1,7 @@
 import * as store from "./store.js";
 import { probe } from "../engine/probe.js";
 
+const ROOT = globalThis.document?.documentElement.dataset.root ?? "./";
 async function gunzipIfNeeded(bytes) {
   if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
@@ -19,8 +20,9 @@ export async function parseKit(bytes) {
 export async function saveKit(kit) { await store.put("kit", kit); }
 
 export async function withExtras(kit) {
+
   try {
-    const r = await fetch("./extra-previews.json", { cache: "no-cache" });
+    const r = await fetch(ROOT + "extra-previews.json", { cache: "no-cache" });
     if (!r.ok) return kit;
     const extra = new Map((await r.json()).map((e) => [e.id, e.preview]));
     for (const m of kit.machines) if (!m.preview?.wasm && extra.has(m.id)) m.preview = { ...(m.preview ?? {}), ...extra.get(m.id) };
@@ -48,11 +50,12 @@ async function firstOf(paths, onProgress = null) {
 }
 
 async function bytesSha(bytes) {
+  if (!crypto.subtle) { let h = 0x811c9dc5; for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 0x01000193) >>> 0; return `${bytes.length}-${h.toString(16)}`; }
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export async function fetchKit(onProgress = null) {
-  const bytes = await firstOf(["./kit.json.gz", "/open-xy/kit.json.gz"], onProgress);
+  const bytes = await firstOf([ROOT + "kit.json.gz", "/open-xy/kit.json.gz"], onProgress);
   if (!bytes) throw new Error("Could not download the kit here: use Load kit with a downloaded kit.json.gz.");
   const kit = await parseKit(bytes);
   kit.sourceSha = await bytesSha(bytes);
@@ -80,7 +83,7 @@ export function installed(kit, machine, { template = kit.screenTemplate, artwork
   return CANVAS.replace("</svg>", artwork + (machine.kind === "drum" ? kitHeader(template) : "") + "</svg>");
 }
 
-const PROBE_KEY = "probe8:";
+export const PROBE_KEY = "probe8:";
 const probes = new Map();
 export async function probed(machine) {
   if (!machine?.preview?.wasm || machine.preview.dot) return null;

@@ -1,0 +1,58 @@
+@font-face { font-family: "UniversNextPro-Light"; src: local("Univers Next Pro Light"), local("HelveticaNeue-Light"), local("Helvetica Neue Light"), local("Roboto Light"), local("Segoe UI Light"), local("Arial"); }
+:root { --ground: #18151c; --body: #26262a; --edge: #3b3b41; --ink: #f0eef2; --dim: #b2adb8; --now: #d4ff3a; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.4 ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1180px; margin: 0 auto; padding: max(1.2rem, env(safe-area-inset-top)) 1.2rem 2rem; display: grid; gap: 1.1rem; }
+
+.unit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(330px, 36%); grid-template-areas: "glass knobs" "modules holds"; gap: 1rem 1.6rem; align-items: center;
+  background: var(--body); border: 1.5px solid var(--edge); border-radius: 18px; padding: 1.4rem; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.glass { grid-area: glass; position: relative; aspect-ratio: 480 / 222; background: #000; border-radius: 5px; overflow: hidden; box-shadow: 0 0 0 3px #000; }
+.glass svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.view { position: absolute; overflow: hidden; }
+.view[hidden] { display: none; }
+.modules, .holds { align-self: start; }
+.modules { grid-area: modules; display: grid; grid-template-columns: repeat(4, 1fr); gap: .7rem; }
+.knobs { grid-area: knobs; display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
+.holds { grid-area: holds; display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
+
+.key { display: grid; gap: .3rem; justify-items: center; min-width: 0; background: none; border: 0; padding: 0; color: var(--ink); font: inherit; cursor: pointer; touch-action: none; }
+.key .cap { display: grid; place-items: center; width: 100%; height: 50px; border-radius: 8px; background: #3a3a40; border: 1.5px solid #55555d; box-shadow: 0 3px 0 #131316; font-weight: 750; }
+.key.down .cap { transform: translateY(2px); box-shadow: 0 1px 0 #131316; background: #505058; }
+.key.on .cap { background: var(--now); color: #12160a; border-color: var(--now); }
+.key .job:empty { display: none; }
+.key .job { font-size: 14px; line-height: 1.2; color: var(--dim); text-align: center; min-height: 1.2em; }
+.knob { --k: #888; cursor: ns-resize; }
+.knob .cap { width: min(100%, 78px); height: auto; aspect-ratio: 1; border-radius: 50%; background: var(--k); border: 2px solid #0008; box-shadow: 0 4px 0 #131316; }
+.knob .cap i { display: block; width: 4px; height: 38%; border-radius: 2px; background: var(--mark); transform-origin: 50% 100%; transform: translateY(-50%) rotate(var(--at, 0deg)); }
+.knob.down .cap { background: var(--k); }
+.knob .job, .knob .job:empty { display: block; color: var(--ink); font-weight: 650; min-height: 2.4em; }
+.key:focus-visible { outline: none; }
+.key:focus-visible .cap, .btn:focus-within, .btn:focus-visible, select:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 3px; }
+
+.say { margin: 0; font-size: 20px; font-weight: 650; min-height: 1.4em; text-align: center; }
+.bench { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: center; align-items: center; }
+.btn, select { font: inherit; font-weight: 650; min-height: 44px; display: inline-flex; align-items: center; padding: .3rem 1rem; border-radius: 999px; border: 1.5px solid #6a5e76; background: #2c2534; color: var(--ink); cursor: pointer; }
+.btn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.pick { display: flex; align-items: center; gap: .5rem; color: var(--dim); }
+select { max-width: 13rem; }
+.keys { margin: .4rem auto 0; border-spacing: .9rem .25rem; font-size: 14px; color: var(--dim); }
+.keys caption { font-weight: 700; color: var(--ink); }
+.keys th { text-align: right; font-weight: 500; }
+kbd { font: inherit; font-weight: 700; color: var(--ink); background: #2c2534; border: 1px solid #6a5e76; border-radius: 5px; padding: 0 .45em; margin-right: .2em; }
+@media (hover: none) { .keys { display: none; } }
+
+@media (max-width: 820px) {
+  main { padding: max(.6rem, env(safe-area-inset-top)) .6rem 1.4rem; gap: .8rem; }
+  .unit { grid-template-columns: minmax(0, 1fr); grid-template-areas: "glass" "modules" "knobs" "holds"; padding: .7rem; gap: .9rem; border-radius: 14px; }
+  .modules { gap: .4rem; }
+  .key .cap { height: 52px; }
+  .knob .cap { width: min(100%, 76px); height: auto; }
+  .say { font-size: 18px; }
+}
+@media (max-height: 460px) and (min-width: 600px) {
+  main { padding-top: .4rem; gap: .5rem; }
+  .unit { grid-template-columns: minmax(0, 1fr) minmax(260px, 40%); grid-template-areas: "glass knobs" "modules holds"; padding: .6rem; gap: .5rem .9rem; }
+  .glass { max-height: 62vh; }
+  .key .cap { height: 40px; }
+  .knob .cap { width: min(100%, 60px); height: auto; }
+}

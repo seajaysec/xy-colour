@@ -1,15 +1,15 @@
 import * as Mtp from "../../vendor/open-xy/mtp.mjs";
 
-export const supported = Mtp.supported;
+export const supported = () => Mtp.supported();
 const DISPLAY = "content/display";
 const WRITABLE = /^content\/display\/[^/\\]+\.svg$/;
 
 async function session(fn, stage = () => {}) {
-  const device = await Mtp.Device.request();
-  stage("chosen");
-  await device.open();
-  stage("open");
-  try { return await fn(device); } finally { await device.close(); }
+  try {
+    const device = await (Mtp.Device.request());
+    stage("chosen");
+    try { await device.open(); stage("open"); return await fn(device); } finally { await device.close(); }
+  } finally {  }
 }
 
 export function pull(onProgress = () => {}, stage = () => {}) {
@@ -35,7 +35,11 @@ export function send(files, { onProgress = () => {}, keep = async () => {}, wrot
     for (const [name, bytes] of files) {
       const path = `${DISPLAY}/${name}`;
       onProgress(i++ / files.size, name);
-      if (existing.has(name)) await keep(name, await device.read(path, { maxBytes: Math.max(1, existing.get(name).size) }));
+      if (existing.has(name)) {
+        const was = await device.read(path, { maxBytes: Math.max(1, existing.get(name).size) });
+
+        await keep(name, was);
+      }
       await device.send(path, bytes, { replace: async () => true });
       const back = await device.read(path, { maxBytes: Math.max(1, bytes.length) });
       if (back.length !== bytes.length || back.some((b, j) => b !== bytes[j])) throw new Error(`${name} did not read back the same after writing.`);

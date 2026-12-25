@@ -4,6 +4,7 @@ import { requireField, fieldTwinOf } from "./field.js";
 import { legibleTexts, boxOf } from "./legible.js";
 import { greyHex, mix, contrast, lightness, isGreyish, oklab, fromOklab, knobAt } from "./colour.js";
 import { applyOverrides, elements, checkStrict } from "./svgdoc.js";
+import { cleanLayout } from "./layout.js";
 
 export const KNOB_NAMES = ["knob 1", "knob 2", "knob 3", "knob 4"];
 
@@ -232,6 +233,7 @@ export function cleanOverride(o) {
 }
 export function cleanTheme(t) {
   if (!t || typeof t !== "object") throw new Error("not a theme");
+  if (t.layers && typeof t.layers === "object" && Array.isArray(t.layers.knobs)) t = { ...t, screens: undefined, layout: undefined, ...t.layers, layers: undefined };
   if (!Array.isArray(t.knobs) || t.knobs.length !== 4 || !t.knobs.every((f) => Array.isArray(f) && f.length === 5 && f.every((c) => HEX.test(c))))
     throw new Error("a theme has four knob families of five colours");
   let ramp = null;
@@ -282,9 +284,10 @@ export function cleanTheme(t) {
     for (let i = 0; i < PALETTE_SLOTS && i < t.palette.length; i++) slots[i] = HEX.test(t.palette[i]) ? t.palette[i].toUpperCase() : null;
     if (slots.some(Boolean)) palette = slots;
   }
+  const layout = cleanLayout(t.layout);
   return { name: String(t.name ?? "theme").slice(0, 60), ramp, knobs: t.knobs.map((f) => f.map((c) => c.toUpperCase())), overrides,
            ...(swatches ? { swatches } : {}), ...(Object.keys(screens).length ? { screens } : {}),
-           ...(Object.keys(swaps).length ? { swaps } : {}), ...(palette ? { palette } : {}) };
+           ...(layout ? { layout } : {}), ...(Object.keys(swaps).length ? { swaps } : {}), ...(palette ? { palette } : {}) };
 }
 function cleanFamily(f) {
   if (!Array.isArray(f) || f.length !== 5 || !f.every((c) => HEX.test(c))) throw new Error("bad knob family");
@@ -315,10 +318,10 @@ const rememberOrigin = (colour, origin) => {
   origins.set(c, origin);
   near.push({ r, g, b, origin });
 };
-for (const preset of PRESETS) {
-  if (preset.base === "stock" || (!preset.knobs && preset.base !== "field")) continue;
+function rememberPaints(preset) {
+  if (preset.base === "stock" || (!preset.knobs && preset.base !== "field")) return;
   let roles;
-  try { roles = deriveRoles(preset); } catch { continue; }
+  try { roles = deriveRoles(preset); } catch { return; }
   if (preset.ramp || preset.base === "field")
     for (const [level, colour] of roles.RAMP ?? []) rememberOrigin(colour, { level });
   (roles.FAMILIES ?? preset.knobs)?.forEach((family, k) => family.forEach((colour, i) => rememberOrigin(colour, { k, i })));
@@ -331,4 +334,13 @@ for (const preset of PRESETS) {
     }
   });
 }
-registerPaintOrigins(origins, near);
+export function knowPaints(found = []) {
+  origins.clear(); near.length = 0;
+  for (const t of found) {
+    if (typeof t.tint === "function") for (let level = 0; level < 256; level++) rememberOrigin(t.tint(level), { level: nearestAnchor(level) });
+    else rememberPaints(t);
+  }
+  for (const preset of PRESETS) rememberPaints(preset);
+  registerPaintOrigins(origins, near);
+}
+knowPaints();

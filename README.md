@@ -67,6 +67,19 @@ packs.
 Machines that also run on the OP-1 Field are offered a **Meadow version**: colours read from that
 version's catalog picture, which the page downloads from its public repository.
 
+### Layout: a change every theme shares
+
+On a screen, **Rotate groups**, a group's own arrow and switching two letters move the theme's own
+colour sets about. That is the pack's layout, not a colour: every theme takes it, each in its own
+colours. The same button beside the groups turns the whole theme, on top of what a screen already has.
+A colour you pick stays in the theme you picked it in. Under the groups, **Every theme** and **Only**
+this one say who a screen's layout and its colours are for, and either can be changed; a colour given
+to every theme is worked out for each as the difference from the colour it replaced.
+
+A pack saved before this opens looking the same, its screens' own layouts only in the theme they were
+made in. **Share its layout with every theme**, in that theme's ⋯ menu, gives them to all the others
+and shows the screens side by side. Backgrounds and single replaced colours stay where they are.
+
 ## Limits
 
 - Parts that share one paint (a machine's palette entry) take one colour.

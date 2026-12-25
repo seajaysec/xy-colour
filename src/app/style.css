@@ -346,3 +346,16 @@ body.mode-simple #guess { display: none !important; }
   .wall { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); }
   .own-layout { grid-template-columns: 1fr; }
 }
+
+.grad .switch { width: 3.4rem; height: 28px; padding: 0; border: 1.5px solid var(--line); border-radius: 8px; background: var(--raise); cursor: pointer; }
+.grad .switch.on { background: var(--now); color: #12160a; border-color: var(--now); }
+.turn { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--dim); cursor: pointer; }
+.turn:hover { color: var(--ink); }
+.turn svg, .arrange .btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.arrange { display: flex; align-items: center; gap: .7rem; margin: .5rem 0; }
+
+.scope { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: .35rem 0; }
+.scope .who { font-weight: 750; min-width: 4.2rem; }
+.compare h3 { font-size: 15px; margin-top: .6rem; }
+.compare .strip { display: flex; gap: .6rem; overflow-x: auto; padding: 3px 3px .6rem; overscroll-behavior-x: contain; }
+.compare .shot { flex: 0 0 min(240px, 62vw); }
